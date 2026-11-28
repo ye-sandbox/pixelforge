@@ -85,6 +85,7 @@ EXPECTED_PROPS_IDS = (
 )
 EXPECTED_CHARACTER_IDS = (
     "avatar_variants",
+    "claude_clawd",
     "cyber_operator_iso",
     "sysadmin_avatar",
 )
