@@ -39,6 +39,7 @@ from pixelforge.export.scene import (
     compose_scene_frames,
     export_scene_bundle,
 )
+from pixelforge.export.ui_css import generate_ui_css, write_ui_css
 from pixelforge.guard.runner import (
     discover_asset_files,
     discover_scene_files,
@@ -118,6 +119,40 @@ def emit_indexed_ts_bundles(
             out_dir / "indexed" / style.id.replace("-", "_") if multi_style else out_dir / "indexed"
         )
         write_indexed_ts_bundle(ts_result, indexed_out)
+
+
+def emit_ui_css_bundles(
+    bundles_by_style: dict[str, tuple[StylePack, list[ExportBundleResult]]],
+    all_loaded: Sequence[LoadedAsset],
+    options: ExportBundleOptions,
+    out_dir: Path,
+    *,
+    filtered: bool,
+    all_scenes: Sequence[LoadedScene] = (),
+    loaded_by_id: dict[str, LoadedAsset] | None = None,
+) -> None:
+    """Emit `--ui-css` (`theme.generated.css`) for each compiled `StylePack`."""
+    multi_style = len(bundles_by_style) > 1
+    for style, style_bundles in bundles_by_style.values():
+        full_bundles = (
+            compile_style_indexed_bundles(
+                style,
+                style_bundles,
+                all_loaded,
+                options,
+                all_scenes=all_scenes,
+                loaded_by_id=loaded_by_id,
+            )
+            if filtered
+            else style_bundles
+        )
+        css_text = generate_ui_css(full_bundles, style, scale=options.scale)
+        css_path = (
+            out_dir / f"theme.{style.id}.generated.css"
+            if multi_style
+            else out_dir / "theme.generated.css"
+        )
+        write_ui_css(css_text, css_path)
 
 
 def compile_and_write_asset(
@@ -437,6 +472,7 @@ def _finalize_render_outputs(
     filtered: bool,
     indexed_ts: bool,
     indexed_ts_lazy: bool,
+    ui_css: bool = False,
 ) -> None:
     if not filtered:
         all_manifests: dict[str, ExportedAssetManifestEntry] = {
@@ -454,6 +490,17 @@ def _finalize_render_outputs(
             out_dir,
             filtered=filtered,
             lazy=indexed_ts_lazy,
+            all_scenes=all_scenes,
+            loaded_by_id=loaded_by_id,
+        )
+
+    if ui_css:
+        emit_ui_css_bundles(
+            bundles_by_style,
+            all_loaded,
+            options,
+            out_dir,
+            filtered=filtered,
             all_scenes=all_scenes,
             loaded_by_id=loaded_by_id,
         )
@@ -486,6 +533,7 @@ def _emit_render_summary(
     *,
     out_dir: Path,
     indexed_ts: bool,
+    ui_css: bool = False,
     pack_sheet_path: Path | None = None,
     pack_metrics: PackConsistencyMetrics | None = None,
     output_format: OutputFormat,
@@ -502,6 +550,7 @@ def _emit_render_summary(
             "out_dir": str(out_dir),
             "manifest": str(out_dir / "manifest.json"),
             "indexed_ts": indexed_ts,
+            "ui_css": ui_css,
             "rendered": [
                 {
                     "id": e.id,
@@ -546,9 +595,10 @@ def _emit_render_summary(
         if pack_metrics.warnings:
             out(f"pack_warnings={'; '.join(pack_metrics.warnings)}")
     ts_flag = " indexed_ts=true" if indexed_ts else ""
+    css_flag = " ui_css=true" if ui_css else ""
     out(
         f"summary rendered={len(entries)} out={out_dir} "
-        f"manifest={out_dir / 'manifest.json'}{ts_flag}"
+        f"manifest={out_dir / 'manifest.json'}{ts_flag}{css_flag}"
     )
 
 
@@ -582,6 +632,7 @@ def render_once(
     height: bool = False,
     indexed_ts: bool,
     indexed_ts_lazy: bool = False,
+    ui_css: bool = False,
     atlas: AtlasFormat | None = None,
     scale: int,
     variant: str | None,
@@ -680,6 +731,7 @@ def render_once(
         filtered=filtered,
         indexed_ts=indexed_ts,
         indexed_ts_lazy=indexed_ts_lazy,
+        ui_css=ui_css,
     )
 
     pack_sheet_path: Path | None = None
@@ -699,6 +751,7 @@ def render_once(
         bundles_by_style,
         out_dir=out_dir,
         indexed_ts=indexed_ts,
+        ui_css=ui_css,
         pack_sheet_path=pack_sheet_path,
         pack_metrics=pack_metrics,
         output_format=output_format,

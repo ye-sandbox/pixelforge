@@ -145,6 +145,7 @@ def _cmd_render(args: argparse.Namespace, settings: PixelforgeSettings) -> int:
         if args.indexed_ts is None
         else bool(args.indexed_ts)
     ) or indexed_ts_lazy
+    ui_css = profile.ui_css if args.ui_css is None else bool(args.ui_css)
     return render_once(
         root,
         asset_id=args.asset_id,
@@ -161,6 +162,7 @@ def _cmd_render(args: argparse.Namespace, settings: PixelforgeSettings) -> int:
         height=profile.height if args.height is None else bool(args.height),
         indexed_ts=indexed_ts,
         indexed_ts_lazy=indexed_ts_lazy,
+        ui_css=ui_css,
         atlas=args.atlas if args.atlas is not None else profile.atlas,
         scale=int(args.scale if args.scale is not None else profile.scale),
         variant=args.variant if args.variant is not None else profile.variant,
@@ -214,6 +216,7 @@ def _cmd_watch(args: argparse.Namespace, settings: PixelforgeSettings) -> int:
         if args.indexed_ts is None
         else bool(args.indexed_ts)
     ) or indexed_ts_lazy
+    ui_css = profile.ui_css if args.ui_css is None else bool(args.ui_css)
     return watch_loop(
         root,
         asset_id=args.asset_id,
@@ -227,6 +230,7 @@ def _cmd_watch(args: argparse.Namespace, settings: PixelforgeSettings) -> int:
         height=profile.height if args.height is None else bool(args.height),
         indexed_ts=indexed_ts,
         indexed_ts_lazy=indexed_ts_lazy,
+        ui_css=ui_css,
         atlas=args.atlas if args.atlas is not None else profile.atlas,
         scale=int(args.scale if args.scale is not None else profile.scale),
         variant=args.variant if args.variant is not None else profile.variant,
@@ -636,6 +640,12 @@ def build_parser() -> argparse.ArgumentParser:
         help="Defer RLE decoding in --indexed-ts sprites.generated.ts until frame access",
     )
     render_p.add_argument(
+        "--ui-css",
+        action=argparse.BooleanOptionalAction,
+        default=None,
+        help="Emit theme.generated.css (--pf-*, 9-slice, cursor, and bitmap font helpers)",
+    )
+    render_p.add_argument(
         "--atlas",
         choices=("aseprite", "texturepacker", "all"),
         default=None,
@@ -754,6 +764,12 @@ def build_parser() -> argparse.ArgumentParser:
         action="store_true",
         default=None,
         help="Defer RLE decoding in --indexed-ts sprites.generated.ts until frame access",
+    )
+    watch_p.add_argument(
+        "--ui-css",
+        action=argparse.BooleanOptionalAction,
+        default=None,
+        help="Emit theme.generated.css (--pf-*, 9-slice, cursor, and bitmap font helpers)",
     )
     watch_p.add_argument(
         "--atlas",

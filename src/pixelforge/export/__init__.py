@@ -114,6 +114,7 @@ from pixelforge.export.tilemap import (
     build_tiled_tileset,
     serialize_tilemap_json,
 )
+from pixelforge.export.ui_css import generate_ui_css, write_ui_css
 from pixelforge.export.ui_styleguide import (
     UI_STYLEGUIDE_SECTIONS,
     UiStyleguideOptions,
@@ -203,6 +204,7 @@ __all__ = [
     "generate_sprites_ts",
     "generate_surface_diff",
     "generate_svelte_manifest_dts",
+    "generate_ui_css",
     "generate_ui_styleguide_sheet",
     "make_studio_handler",
     "render_asset_frames",
@@ -220,4 +222,5 @@ __all__ = [
     "write_export_bundle",
     "write_indexed_ts_bundle",
     "write_manifest",
+    "write_ui_css",
 ]

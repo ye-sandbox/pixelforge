@@ -12,6 +12,7 @@ from pixelforge.cli.render_cmd import (
     compile_and_write_scene,
     compile_style_indexed_bundles,
     emit_indexed_ts_bundles,
+    emit_ui_css_bundles,
 )
 from pixelforge.cli.watch_graph import WatchGraph, scene_deps
 from pixelforge.core.types import StylePack
@@ -23,6 +24,7 @@ from pixelforge.export.bundle import (
 )
 from pixelforge.export.indexed_ts import export_indexed_ts, write_indexed_ts_bundle
 from pixelforge.export.scene import LoadedScene
+from pixelforge.export.ui_css import generate_ui_css, write_ui_css
 from pixelforge.guard.runner import (
     discover_asset_files,
     discover_scene_files,
@@ -151,6 +153,7 @@ def render_watch_full(
     options: ExportBundleOptions,
     indexed_ts: bool,
     indexed_ts_lazy: bool,
+    ui_css: bool = False,
     out: OutputFn,
     err: OutputFn,
 ) -> bool:
@@ -233,6 +236,16 @@ def render_watch_full(
             asset_id=asset_id,
             indexed_ts_lazy=indexed_ts_lazy,
         )
+    if ui_css:
+        emit_ui_css_bundles(
+            bundles_by_style,
+            all_loaded,
+            options,
+            out_dir,
+            filtered=asset_id is not None,
+            all_scenes=all_scenes,
+            loaded_by_id=graph.assets_by_id,
+        )
 
     graph.initial_render_done = True
     return True
@@ -262,6 +275,32 @@ def _emit_watch_incremental_indexed_ts(
         write_indexed_ts_bundle(ts_result, indexed_out)
 
 
+def _emit_watch_incremental_ui_css(
+    graph: WatchGraph,
+    styles: dict[str, StylePack],
+    affected_style_ids: set[str],
+    out_dir: Path,
+    *,
+    scale: int,
+) -> None:
+    active_styles = {b.manifest.styleId for b in graph.bundles_by_id.values()}
+    multi_style = len(active_styles) > 1
+    for sid in sorted(affected_style_ids):
+        style = styles.get(sid)
+        if style is None:
+            continue
+        style_bundles = [b for b in graph.bundles_by_id.values() if b.manifest.styleId == sid]
+        if not style_bundles:
+            continue
+        css_text = generate_ui_css(style_bundles, style, scale=scale)
+        css_path = (
+            out_dir / f"theme.{sid}.generated.css"
+            if multi_style
+            else out_dir / "theme.generated.css"
+        )
+        write_ui_css(css_text, css_path)
+
+
 def render_watch_incremental(
     root: Path,
     graph: WatchGraph,
@@ -277,6 +316,7 @@ def render_watch_incremental(
     options: ExportBundleOptions,
     indexed_ts: bool,
     indexed_ts_lazy: bool,
+    ui_css: bool = False,
     out: OutputFn,
     err: OutputFn,
 ) -> bool:
@@ -359,5 +399,13 @@ def render_watch_incremental(
             affected_style_ids,
             out_dir,
             indexed_ts_lazy=indexed_ts_lazy,
+        )
+    if ui_css and affected_style_ids:
+        _emit_watch_incremental_ui_css(
+            graph,
+            styles,
+            affected_style_ids,
+            out_dir,
+            scale=options.scale,
         )
     return True
