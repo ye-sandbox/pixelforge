@@ -8,12 +8,12 @@
 
 ## Active Task
 
-### `[67.1]` Preview Studio UI Playground (`watch --serve`: 9-Slice Live Resizer & Bitmap Font Tester)
-Goal: Add an interactive UI Playground view in `src/pixelforge/export/studio.py` with a live 9-Slice Resizer (width/height sliders, state switcher, integer zoom) and live Bitmap Font Tester (PT-BR text input, proportional/tabular toggle, panel contrast background preview).
+### `[68.1]` Thin Runtime UI Primitives Kit (`--ui-svelte` / Typed Svelte 5 & Canvas Bridge)
+Goal: Provide an optional zero-dependency Svelte 5 / TypeScript UI starter/adapter (`PixelViewport`, `PixelPanel`, `PixelButton`, `PixelText`, `PixelBar`, `PixelSlot`, `PixelModal`) bound strictly to `manifest.d.ts`, `theme.generated.css`, and/or `--indexed-ts` with `tsc --noEmit` CI validation.
 
-- [ ] Add UI Playground tab/view to `src/pixelforge/export/studio.py` with live 9-Slice Resizer (width/height sliders, state switcher, integer zoom).
-- [ ] Add live Bitmap Font Tester (PT-BR text input, proportional/tabular toggle, panel contrast background preview) in Studio.
-- [ ] Add hermetic Studio UI Playground tests and pass full DoD (`ruff`, `pyright`, `pytest`, `git diff --check`).
+- [ ] Design and implement `--ui-svelte` exporter generating typed Svelte 5 / TypeScript UI primitives (`PixelViewport`, `PixelPanel`, `PixelButton`, `PixelText`, `PixelBar`, `PixelSlot`, `PixelModal`) bound to `manifest.d.ts` and `theme.generated.css`.
+- [ ] Wire `--ui-svelte` CLI flag in `render` / `watch` / `pixelforge.toml` settings profile.
+- [ ] Add hermetic tests (and `tsc --noEmit` validation when TypeScript is available) and pass full DoD (`ruff`, `pyright`, `pytest`, `git diff --check`).
 
 ---
 
@@ -21,6 +21,7 @@ Goal: Add an interactive UI Playground view in `src/pixelforge/export/studio.py`
 
 _Archived under `v0.2.0` and `v0.3.0` in [`.agent/ARCHIVE.md`](ARCHIVE.md)._
 
+- `[67.1]` Preview Studio UI Playground (`watch --serve`: 9-Slice Live Resizer & Bitmap Font Tester) (`31e9bcf`)
 - `[66.1]` HUD / UI Screen Composition & Visual Critic Loop (`*.ui.py` / `compose --hud`) (`1e31ecf`)
 
 - `[65.1]` Pixel UI Design-System Exporter (`--ui-css`: `theme.generated.css`, 9-Slice Utilities & Cursors) (`ec17283`)
@@ -91,7 +92,7 @@ _All Track J items promoted or completed._
 _All Track K items promoted or completed._
 
 ### Track L — UI Guards, Design-System Export, HUD Critic & Runtime Bridge
-- `[68.1]` **Thin Runtime UI Primitives Kit (`--ui-svelte` / Typed Svelte 5 & Canvas Bridge)** *(Depends on: `[56.1]`, `[62.1]`, `[65.1]`, `[66.1]`)* — Provide an optional zero-dependency Svelte 5 / TypeScript UI starter/adapter (`PixelViewport`, `PixelPanel`, `PixelButton`, `PixelText`, `PixelBar`, `PixelSlot`, `PixelModal`) bound strictly to `manifest.d.ts`, `theme.generated.css`, and/or `--indexed-ts` with `tsc --noEmit` CI validation.
+_All Track L items promoted or completed._
 
 ### Track I — Exterior & Domain Authoring
 _All Track I items promoted or completed._
