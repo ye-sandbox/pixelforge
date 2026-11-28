@@ -485,3 +485,70 @@ def test_iso_portal_door_and_window_prefabs(make_asset: Callable[..., Asset]) ->
         prefabs.iso_portal_door(asset, room, "front", frame=p.WOOD_D, panel=p.WOOD_M)  # type: ignore[arg-type]
     with pytest.raises(ValueError, match="Unsupported wall side"):
         prefabs.iso_room_window(asset, room, "front", frame=p.METAL_M, sky=p.SKY)  # type: ignore[arg-type]
+
+
+def test_iso_room_shell_cutaway_slabs_and_surface_maps(make_asset: Callable[..., Asset]) -> None:
+    """Verify `wall_thickness` and `floor_thickness` render cutaway slabs and propagate maps."""
+    from pixelforge.core.types import TRANSPARENT_INDEX, AssetSpec
+
+    asset_plain = make_asset(width=140, height=120)
+    p = asset_plain.pal
+    prefabs.iso_room_shell(
+        asset_plain,
+        70,
+        70,
+        32,
+        16,
+        28,
+        floor=p.FLOOR,
+        left_wall=p.WALL_L,
+        right_wall=p.WALL_R,
+        outline=p.INK,
+    )
+    # No slab below front corner when floor_thickness == 0
+    assert asset_plain.get(70, 88) == TRANSPARENT_INDEX
+
+    asset_slab = Asset(
+        AssetSpec(
+            id="slab_probe",
+            style_id=asset_plain.style.id,
+            perspective="iso-2:1",
+            width=140,
+            height=120,
+        ),
+        asset_plain.style,
+        track_maps=True,
+    )
+    ps = asset_slab.pal
+    prefabs.iso_room_shell(
+        asset_slab,
+        70,
+        70,
+        32,
+        16,
+        28,
+        floor=ps.FLOOR,
+        left_wall=ps.WALL_L,
+        right_wall=ps.WALL_R,
+        outline=ps.INK,
+        wall_thickness=6,
+        floor_thickness=8,
+        slab_top=ps.WOOD_L,
+        slab_left=ps.WOOD_M,
+        slab_right=ps.WOOD_D,
+    )
+
+    # Floor slab extends downward by floor_thickness=8 below (70, 86)
+    assert asset_slab.get(60, 86) == ps.WOOD_M
+    assert asset_slab.get(80, 86) == ps.WOOD_D
+    assert asset_slab.get(70, 94) == ps.INK
+
+    # Wall top cap extends above left wall top (e.g. around x=54, y=33)
+    assert np.any(asset_slab.root_surface.data == ps.WOOD_L)
+
+    maps = asset_slab.root_surface.maps
+    assert maps is not None
+    # Wall top cap has higher height than floor slab
+    top_cap_h = float(maps.height_data[asset_slab.root_surface.data == ps.WOOD_L].mean())
+    floor_slab_h = float(maps.height_data[asset_slab.root_surface.data == ps.WOOD_M].mean())
+    assert top_cap_h > floor_slab_h
