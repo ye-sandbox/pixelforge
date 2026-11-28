@@ -552,3 +552,71 @@ def test_iso_room_shell_cutaway_slabs_and_surface_maps(make_asset: Callable[...,
     top_cap_h = float(maps.height_data[asset_slab.root_surface.data == ps.WOOD_L].mean())
     floor_slab_h = float(maps.height_data[asset_slab.root_surface.data == ps.WOOD_M].mean())
     assert top_cap_h > floor_slab_h
+
+
+def test_round_room_vehicle_shell_and_railway_track(make_asset: Callable[..., Asset]) -> None:
+    """Verify `iso_round_room_shell`, `iso_vehicle_shell`, and `iso_railway_track`."""
+    asset = make_asset(width=140, height=120)
+    p = asset.pal
+    prefabs.iso_round_room_shell(
+        asset,
+        70,
+        72,
+        24,
+        22,
+        floor=p.FLOOR,
+        wall=p.WALL_L,
+        wall_shade=p.WALL_R,
+        floor_thickness=4,
+        wall_thickness=3,
+        slab_top=p.WOOD_L,
+        slab_side=p.WOOD_D,
+        baseboard=p.WOOD_M,
+        outline=p.INK,
+    )
+    assert np.any(asset.root_surface.data == p.FLOOR)
+    assert np.any(asset.root_surface.data == p.WALL_L)
+    assert np.any(asset.root_surface.data == p.WOOD_L)
+
+    veh = make_asset(width=140, height=120)
+    pv = veh.pal
+    geom = prefabs.iso_vehicle_shell(
+        veh,
+        70,
+        66,
+        56,
+        28,
+        22,
+        axis="right",
+        floor=pv.FLOOR,
+        wall_back=pv.WALL_L,
+        wall_end=pv.WALL_R,
+        roof_color=pv.WOOD_M,
+        roof_shade=pv.WOOD_D,
+        chassis_color=pv.METAL_D,
+        floor_thickness=4,
+        roof_h=6,
+        outline=pv.INK,
+    )
+    assert geom.wall_h == 22
+    assert np.any(veh.root_surface.data == pv.FLOOR)
+    assert np.any(veh.root_surface.data == pv.WOOD_M)
+    assert np.any(veh.root_surface.data == pv.METAL_D)
+
+    trk = make_asset(width=120, height=80)
+    pt = trk.pal
+    prefabs.iso_railway_track(
+        trk,
+        60,
+        44,
+        64,
+        axis="left",
+        rail_color=pt.METAL_M,
+        rail_highlight=pt.METAL_H,
+        sleeper_color=pt.WOOD_M,
+        ballast_color=pt.WOOD_D,
+        outline=pt.INK,
+    )
+    assert np.any(trk.root_surface.data == pt.METAL_M)
+    assert np.any(trk.root_surface.data == pt.WOOD_M)
+    assert np.any(trk.root_surface.data == pt.WOOD_D)
