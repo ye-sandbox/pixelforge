@@ -8,6 +8,9 @@ from pathlib import Path
 import httpx2
 import pytest
 
+from pixelforge.core.builder import Asset
+from pixelforge.core.types import AssetSpec, PaletteColor, StylePack
+from pixelforge.export.bundle import LoadedAsset, render_asset_frames
 from pixelforge.guard.critic import CriticConfig
 from pixelforge.guard.eval_harness import (
     DEFAULT_EVAL_CASES,
@@ -15,7 +18,9 @@ from pixelforge.guard.eval_harness import (
     format_eval_report,
     main,
     run_multi_genre_eval,
+    score_asset_deterministic,
 )
+from pixelforge.guard.runtime_rules import check_asset_runtime
 
 _REPO_ROOT = Path(__file__).resolve().parents[2]
 
@@ -127,3 +132,61 @@ def test_eval_harness_cli_main_exits_zero(capsys: pytest.CaptureFixture[str]) ->
     captured = capsys.readouterr()
     assert code == 0
     assert "status=pass mode=offline" in captured.out
+
+
+def test_score_asset_deterministic_penalizes_orphan_pixels() -> None:
+    """Verify plural `orphan-pixels` runtime violations deduct 3 points per hit."""
+    style = StylePack(
+        id="orphan-eval-test",
+        perspective="front-2.5d",
+        lighting_angle="top-left",
+        outline_index=0,
+        palette=(
+            PaletteColor(index=0, name="INK", hex="#0d1117", flags=("outline",)),
+            PaletteColor(index=1, name="STEEL_D", hex="#334155", flags=("surface",)),
+            PaletteColor(index=2, name="STEEL_L", hex="#94a3b8", flags=("bright",)),
+            PaletteColor(index=3, name="GOLD", hex="#f59e0b", flags=("accent",)),
+        ),
+    )
+    spec = AssetSpec(
+        id="orphan_eval_prop",
+        style_id=style.id,
+        perspective="front-2.5d",
+        width=16,
+        height=16,
+        states=("idle",),
+        frames=1,
+        seed=7,
+    )
+
+    def _render_clean(a: Asset) -> None:
+        p = a.pal
+        with a.layer("body", outline=p.INK):
+            a.rect(5, 4, 6, 8, p.STEEL_D)
+            a.rect(5, 4, 4, 4, p.STEEL_L)
+        a.anchor("foot", 8, 12)
+        a.hitbox("body", 4, 3, 8, 10)
+
+    def _render_orphan(a: Asset) -> None:
+        _render_clean(a)
+        a.put(1, 1, a.pal.GOLD)
+
+    clean_asset = LoadedAsset(SPEC=spec, render=_render_clean)
+    clean_frames = render_asset_frames(clean_asset, style)
+    clean_violations = check_asset_runtime(clean_asset, style, strict_craft=False)
+    clean_verdict = score_asset_deterministic(clean_asset, clean_frames, style, clean_violations)
+    assert clean_violations == []
+    assert clean_verdict.criteria is not None
+    assert clean_verdict.criteria.cluster_cleanliness == 20
+    assert clean_verdict.score == 100
+
+    orphan_asset = LoadedAsset(SPEC=spec, render=_render_orphan)
+    orphan_frames = render_asset_frames(orphan_asset, style)
+    orphan_violations = check_asset_runtime(orphan_asset, style, strict_craft=False)
+    assert [v.rule for v in orphan_violations] == ["orphan-pixels"]
+    orphan_verdict = score_asset_deterministic(
+        orphan_asset, orphan_frames, style, orphan_violations
+    )
+    assert orphan_verdict.criteria is not None
+    assert orphan_verdict.criteria.cluster_cleanliness == 17
+    assert orphan_verdict.score == 97

@@ -108,13 +108,67 @@ def test_generate_candidate_sheet_multi_state_and_craft_badges() -> None:
     assert m1.index == 1
     assert m1.variant_name == "v1"
     assert m1.orphan_pixels == 0
+    assert m1.score == 100
+    assert entries[0].verdict.criteria is not None
+    assert entries[0].verdict.criteria.cluster_cleanliness == 20
     assert m1.color_count >= 3
     assert m1.coverage_pct > 0.0
 
     assert m2.index == 2
     assert m2.variant_name == "v2"
     assert m2.orphan_pixels == 1
-    assert "orphan-pixels" in m2.craft_rules
+    assert m2.craft_rules == ("orphan-pixels",)
+    assert entries[1].verdict.criteria is not None
+    assert entries[1].verdict.criteria.cluster_cleanliness == 8
+    assert m2.score == 88
+
+
+def test_generate_candidate_sheet_single_frame_orphan_penalty() -> None:
+    """Verify a single-frame orphan-pixels hit yields 17/20 cluster cleanliness (97/100)."""
+    style = _sample_style()
+    spec = AssetSpec(
+        id="gem_v1",
+        style_id=style.id,
+        perspective="front-2.5d",
+        width=16,
+        height=16,
+        states=("idle",),
+        frames=1,
+        seed=13,
+    )
+
+    def _render(a: Asset) -> None:
+        p = a.pal
+        with a.layer("gem", outline=p.INK):
+            a.rect(5, 5, 6, 6, p.STEEL_D)
+            a.rect(5, 5, 4, 3, p.STEEL_L)
+        a.anchor("core", 8, 8)
+        a.hitbox("gem", 4, 4, 8, 8)
+        a.put(1, 1, p.GOLD)
+
+    asset_obj = LoadedAsset(SPEC=spec, render=_render)
+    frames = render_asset_frames(asset_obj, style)
+    violations = check_asset_runtime(asset_obj, style, strict_craft=False)
+    verdict = score_asset_deterministic(asset_obj, frames, style, violations)
+    assert verdict.criteria is not None
+    assert verdict.criteria.cluster_cleanliness == 17
+    assert verdict.score == 97
+
+    result = generate_candidate_sheet(
+        [
+            CandidateSheetEntry(
+                variant_name="v1",
+                spec=spec,
+                style=style,
+                frames=frames,
+                verdict=verdict,
+                violations=tuple(violations),
+            )
+        ],
+        CandidateSheetOptions(group="gem", scale=4),
+    )
+    assert result.candidates[0].score == 97
+    assert result.candidates[0].craft_rules == ("orphan-pixels",)
 
 
 def test_generate_candidate_sheet_rejects_empty() -> None:
