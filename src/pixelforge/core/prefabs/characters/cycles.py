@@ -8,7 +8,7 @@ from typing import Literal
 
 from pixelforge.core.prng import mulberry32
 
-CharacterCycleState = Literal["idle", "walk", "typing", "alert"]
+CharacterCycleState = Literal["idle", "walk", "typing", "alert", "lounging"]
 CharacterFacing = Literal["front", "iso-se", "iso-sw"]
 
 
@@ -27,6 +27,7 @@ class CharacterPose:
     alert_indicator: bool = False
     typing_pulse: bool = False
     seated: bool = False
+    lounging: bool = False
 
 
 def _wrap_phase(phase: float) -> float:
@@ -95,6 +96,21 @@ def eval_character_cycle(
             arm_right_dy=-2 if perked else -1,
             alert_indicator=perked or safe_frames == 1,
             seated=seated,
+        )
+
+    if state == "lounging":
+        bob_y = 1 if (safe_frames >= 2 and math.sin(math.tau * phase) < -0.2) else 0
+        blink = safe_frames >= 4 and safe_frame == blink_slot
+        return CharacterPose(
+            bob_y=bob_y,
+            head_dy=1,
+            arm_left_dx=-1,
+            arm_left_dy=1,
+            arm_right_dx=1,
+            arm_right_dy=1,
+            blink=blink,
+            seated=True,
+            lounging=True,
         )
 
     msg = f"Unsupported character cycle state: {state!r}"

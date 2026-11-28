@@ -156,14 +156,33 @@ def _draw_legs_surface(
     facing: CharacterFacing,
     stride: int,
     seated: bool,
+    chibi: bool = False,
+    lounging: bool = False,
 ) -> LegsAnchors:
     clamped_stride = -1 if stride < 0 else (1 if stride > 0 else 0)
-    if seated:
+    leg_h = 4 if chibi else 6
+    if lounging:
+        lap_shift = 2 if facing == "iso-se" else (-2 if facing == "iso-sw" else 0)
+        surf.rect(ix - 3, iy - 4, 6, 2, pants_base)
+        surf.rect(ix - 3 + lap_shift, iy - 2, 7, 2, pants_shade)
+        surf.rect(ix - 3 + lap_shift, iy - 1, 2, 1, shoe)
+        surf.rect(ix + 2 + lap_shift, iy - 1, 2, 1, shoe)
+        leg_h = 4
+    elif seated:
         lap_shift = 1 if facing == "iso-se" else (-1 if facing == "iso-sw" else 0)
-        surf.rect(ix - 3, iy - 6, 6, 2, pants_base)
+        surf.rect(ix - 3, iy - leg_h, 6, 2, pants_base)
         surf.rect(ix - 3 + lap_shift, iy - 4, 6, 2, pants_shade)
         surf.rect(ix - 3 + lap_shift, iy - 2, 2, 2, shoe)
         surf.rect(ix + 1 + lap_shift, iy - 2, 2, 2, shoe)
+    elif chibi:
+        left_dy = -1 if clamped_stride < 0 else 0
+        right_dy = -1 if clamped_stride > 0 else 0
+        surf.rect(ix - 3, iy - 4, 3, 2, pants_base)
+        surf.rect(ix, iy - 4, 3, 2, pants_shade)
+        surf.rect(ix - 3, iy - 2 + left_dy, 2, 1, pants_base)
+        surf.rect(ix + 1, iy - 2 + right_dy, 2, 1, pants_shade)
+        surf.rect(ix - 3, iy - 1 + left_dy, 2, 1, shoe)
+        surf.rect(ix + 1, iy - 1 + right_dy, 2, 1, shoe)
     elif facing == "front":
         left_dy = -1 if clamped_stride < 0 else 0
         right_dy = -1 if clamped_stride > 0 else 0
@@ -185,7 +204,7 @@ def _draw_legs_surface(
         surf.rect(ix + 1 + front_dx, iy - 1, 2, 1, shoe)
 
     return LegsAnchors(
-        waist=(ix, iy - 6),
+        waist=(ix, iy - leg_h),
         foot_left=(ix - 2, iy - 1),
         foot_right=(ix + 2, iy - 1),
         ground=(ix, iy),
@@ -244,12 +263,14 @@ def _draw_torso_surface(
     arm_left_dy: int,
     arm_right_dx: int,
     arm_right_dy: int,
+    chibi: bool = False,
 ) -> TorsoAnchors:
-    top_y = iy - 7
-    surf.rect(ix - 4, top_y, 8, 7, shirt_base)
+    torso_h = 5 if chibi else 7
+    top_y = iy - torso_h
+    surf.rect(ix - 4, top_y, 8, torso_h, shirt_base)
     # Crisp top-left bevel + right-side/hem shadow without splitting torso into stripes
     surf.rect(ix - 4, top_y, 4, 1, shirt_highlight)
-    surf.rect(ix + 2, top_y, 2, 7, shirt_shade)
+    surf.rect(ix + 2, top_y, 2, torso_h, shirt_shade)
     surf.rect(ix - 4, iy - 1, 8, 1, shirt_shade)
 
     collar_x = ix - 1 if facing == "front" else (ix if facing == "iso-se" else ix - 2)
@@ -261,17 +282,18 @@ def _draw_torso_surface(
     ly = top_y + 1 + arm_left_dy
     ry = top_y + 1 + arm_right_dy
 
-    surf.rect(lx, ly, 2, 3, shirt_base)
+    sleeve_h = 2 if chibi else 3
+    surf.rect(lx, ly, 2, sleeve_h, shirt_base)
     surf.rect(lx, ly, 2, 1, shirt_highlight)
-    surf.rect(lx, ly + 3, 2, 2, skin_light)
+    surf.rect(lx, ly + sleeve_h, 2, 2, skin_light)
 
-    surf.rect(rx, ry, 2, 3, shirt_shade)
-    surf.rect(rx, ry + 3, 2, 2, skin_mid)
+    surf.rect(rx, ry, 2, sleeve_h, shirt_shade)
+    surf.rect(rx, ry + sleeve_h, 2, 2, skin_mid)
 
     return TorsoAnchors(
         neck=(ix, top_y),
-        hand_left=(lx, ly + 4),
-        hand_right=(rx + 1, ry + 4),
+        hand_left=(lx, ly + sleeve_h + 1),
+        hand_right=(rx + 1, ry + sleeve_h + 1),
         waist=(ix, iy),
         badge=(ix + 1, top_y + 2),
     )
@@ -333,8 +355,10 @@ def _draw_head_surface(
     eye: int,
     facing: CharacterFacing,
     blink: bool,
+    chibi: bool = False,
 ) -> HeadAnchors:
-    top_y = iy - 8
+    head_h = 9 if chibi else 8
+    top_y = iy - head_h
     if facing == "front":
         eye_lx, eye_rx = ix - 2, ix + 1
     elif facing == "iso-se":
@@ -343,11 +367,18 @@ def _draw_head_surface(
         eye_lx, eye_rx = ix - 3, ix
     eye_y = iy - 4
 
-    surf.rect(ix - 3, top_y, 6, 1, skin_light)
-    surf.rect(ix - 4, top_y + 1, 8, 6, skin_mid)
-    surf.rect(ix - 3, iy - 1, 6, 1, skin_dark)
-    surf.rect(ix - 4, top_y + 1, 3, 2, skin_light)
-    surf.rect(ix + 2, top_y + 1, 2, 6, skin_dark)
+    if chibi:
+        surf.rect(ix - 4, top_y, 8, 1, skin_light)
+        surf.rect(ix - 5, top_y + 1, 10, 7, skin_mid)
+        surf.rect(ix - 4, iy - 1, 8, 1, skin_dark)
+        surf.rect(ix - 5, top_y + 1, 4, 2, skin_light)
+        surf.rect(ix + 3, top_y + 1, 2, 7, skin_dark)
+    else:
+        surf.rect(ix - 3, top_y, 6, 1, skin_light)
+        surf.rect(ix - 4, top_y + 1, 8, 6, skin_mid)
+        surf.rect(ix - 3, iy - 1, 6, 1, skin_dark)
+        surf.rect(ix - 4, top_y + 1, 3, 2, skin_light)
+        surf.rect(ix + 2, top_y + 1, 2, 6, skin_dark)
 
     if facing == "iso-se":
         surf.rect(ix - 5, top_y + 3, 1, 2, skin_dark)
@@ -616,6 +647,7 @@ def avatar_character(
     hair_style: HairStyle = "parted",
     accessory: AccessoryKind = "none",
     seated: bool = False,
+    chibi: bool = False,
     seed: int = 0,
     pose: CharacterPose | None = None,
     emit_metadata: bool = True,
@@ -640,6 +672,8 @@ def avatar_character(
         facing=facing,
         stride=active_pose.leg_stride,
         seated=active_pose.seated,
+        chibi=chibi,
+        lounging=active_pose.lounging,
     )
     torso_a = _draw_torso_surface(
         body_surf,
@@ -655,6 +689,7 @@ def avatar_character(
         arm_left_dy=active_pose.arm_left_dy,
         arm_right_dx=active_pose.arm_right_dx,
         arm_right_dy=active_pose.arm_right_dy,
+        chibi=chibi,
     )
     head_a = _draw_head_surface(
         body_surf,
@@ -666,6 +701,7 @@ def avatar_character(
         eye=pal.eye,
         facing=facing,
         blink=active_pose.blink,
+        chibi=chibi,
     )
     _draw_hair_surface(
         body_surf,

@@ -674,3 +674,29 @@ def iso_portal_door(
                 kind="door_clearance",
             )
     return (ax, ay)
+
+
+def iso_curtain(
+    target: Canvas,
+    p0: Point2D,
+    p1: Point2D,
+    p2: Point2D,
+    *,
+    fabric: int,
+    fold: int,
+    rod: int | None = None,
+    tieback: int | None = None,
+    outline: int | None = None,
+    open_ratio: float = 0.5,
+) -> None:
+    """Draw a draped isometric curtain panel onto a `(p0, p1, p2)` wall plane."""
+    ratio = max(0.2, min(1.0, float(open_ratio)))
+    with target.plane(p0=p0, p1=p1, p2=p2) as c:
+        if rod is not None:
+            c.rect(0.0, 0.02, 1.0, 0.08, fill=rod, outline=outline)
+        panel_w = 0.44 * ratio + 0.14
+        c.rect(0.04, 0.10, panel_w, 0.88, fill=fabric, outline=outline)
+        c.line(0.04 + panel_w * 0.35, 0.12, 0.04 + panel_w * 0.30, 0.96, fold)
+        c.line(0.04 + panel_w * 0.70, 0.12, 0.04 + panel_w * 0.65, 0.96, fold)
+        if tieback is not None:
+            c.line(0.04, 0.60, 0.04 + panel_w, 0.62, tieback)

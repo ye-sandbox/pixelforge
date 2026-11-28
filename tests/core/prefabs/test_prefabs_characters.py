@@ -237,3 +237,25 @@ def test_avatar_character_facings_overrides_and_anchors(
     swapped_mask = swapped_asset.root_surface.data != TRANSPARENT_INDEX
     assert np.array_equal(base_mask, swapped_mask)
     assert not np.array_equal(base_asset.root_surface.data, swapped_asset.root_surface.data)
+
+
+def test_chibi_proportions_and_lounging_pose(make_asset: Callable[..., Asset]) -> None:
+    """Verify `chibi=True` proportions and `lounging` pose cycle."""
+    chibi_asset = make_asset(32, 40)
+    chibi_pal = _make_char_palette(chibi_asset.pal)
+    anc = prefabs.avatar_character(
+        chibi_asset,
+        16,
+        36,
+        chibi_pal,
+        state="lounging",
+        frame=0,
+        frames=4,
+        facing="iso-se",
+        chibi=True,
+    )
+    assert anc.foot == (16, 36)
+    assert not np.any(orphan_pixel_mask(chibi_asset.root_surface))
+    lounge_pose = prefabs.eval_character_cycle("lounging", 0, 4, seed=7)
+    assert lounge_pose.seated is True
+    assert lounge_pose.lounging is True

@@ -453,3 +453,52 @@ def iso_armchair(
         outline=outline,
         facing=facing,
     )
+
+
+def iso_beanbag(
+    target: Canvas,
+    cx: int | float,
+    cy: int | float,
+    *,
+    body: int,
+    shade: int,
+    highlight: int | None = None,
+    outline: int | None = None,
+    radius: int = 9,
+    height: int = 7,
+) -> tuple[int, int]:
+    """Draw a plump 2:1 isometric beanbag chair and return its seat-center `(x, y)`."""
+    ir = max(5, int(radius))
+    ih = max(4, int(height))
+    icx = round(cx)
+    icy = round(cy)
+    ry = max(3, ir // 2)
+
+    from pixelforge.core.surface import IndexedSurface
+
+    patch_w = ir * 2 + 6
+    patch_h = ih + ry * 2 + 6
+    ox = icx - patch_w // 2
+    oy = icy - ih - ry - 2
+    patch = IndexedSurface(patch_w, patch_h)
+    lx = icx - ox
+    ly = icy - oy
+
+    # Base cushion and plump backrest dome.
+    patch.ellipse(lx, ly, ir, ry, shade, fill=True)
+    patch.ellipse(lx, ly - 2, ir - 1, ry, body, fill=True)
+    patch.ellipse(lx - 1, ly - ih // 2 - 1, max(3, ir - 3), max(2, ry), body, fill=True)
+    if highlight is not None:
+        patch.ellipse(
+            lx - 2,
+            ly - ih // 2 - 2,
+            max(2, ir // 2),
+            max(1, ry // 2),
+            highlight,
+            fill=True,
+        )
+    if outline is not None:
+        patch.auto_outline(outline)
+
+    target.surface.blit_layer(patch, ox, oy)
+    return (icx, icy - 2)
