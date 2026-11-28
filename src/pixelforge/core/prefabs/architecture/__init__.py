@@ -1,5 +1,10 @@
 """Architectural 2:1 isometric prefab helpers (rooms, floors, windows, doors, partitions)."""
 
+from pixelforge.core.prefabs.architecture.cutaway import (
+    iso_railway_track,
+    iso_round_room_shell,
+    iso_vehicle_shell,
+)
 from pixelforge.core.prefabs.architecture.flooring import (
     iso_cable_tray,
     iso_floor_pattern,
@@ -13,6 +18,7 @@ from pixelforge.core.prefabs.architecture.openings import (
     front_window,
     front_window_glass_region,
     iso_arched_window,
+    iso_curtain,
     iso_door,
     iso_portal_door,
     iso_porthole_window,
@@ -53,6 +59,7 @@ __all__ = [
     "front_window_glass_region",
     "iso_arched_window",
     "iso_cable_tray",
+    "iso_curtain",
     "iso_door",
     "iso_floor_pattern",
     "iso_floor_threshold",
@@ -62,10 +69,13 @@ __all__ = [
     "iso_pillar",
     "iso_portal_door",
     "iso_porthole_window",
+    "iso_railway_track",
     "iso_raised_floor",
     "iso_room_shell",
     "iso_room_window",
+    "iso_round_room_shell",
     "iso_rug",
+    "iso_vehicle_shell",
     "iso_window",
     "iso_window_glass_region",
     "wall_molding",

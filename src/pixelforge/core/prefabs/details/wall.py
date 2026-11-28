@@ -287,7 +287,31 @@ def wall_sconce(
             sconce.line(0.28, 0.08, 0.72, 0.08, glow)
 
 
+def iso_wall_guitar(
+    target: Canvas,
+    p0: Point2D,
+    p1: Point2D,
+    p2: Point2D,
+    *,
+    body: int,
+    shade: int,
+    neck: int,
+    strings: int | None = None,
+    outline: int | None = None,
+) -> None:
+    """Draw a wall-mounted acoustic guitar onto an isometric `(p0, p1, p2)` wall plane."""
+    with target.plane(p0=p0, p1=p1, p2=p2) as guitar:
+        guitar.rect(0.42, 0.08, 0.16, 0.40, fill=neck, outline=outline)
+        guitar.rect(0.36, 0.04, 0.28, 0.10, fill=shade, outline=outline)
+        guitar.rect(0.24, 0.44, 0.52, 0.24, fill=body, outline=outline)
+        guitar.rect(0.18, 0.62, 0.64, 0.32, fill=body, outline=outline)
+        guitar.rect(0.38, 0.54, 0.24, 0.18, fill=shade)
+        if strings is not None:
+            guitar.line(0.48, 0.10, 0.48, 0.80, strings)
+
+
 __all__ = [
+    "iso_wall_guitar",
     "wall_ac_unit",
     "wall_clock",
     "wall_corkboard",

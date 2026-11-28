@@ -16,6 +16,7 @@ _PRESET_FILENAMES: Final[dict[str, str]] = {
     "sweetie-16": "sweetie_16.style.py",
     "endesga-32": "endesga_32.style.py",
     "cozy-pastel": "cozy_pastel.style.py",
+    "cozy-32": "cozy_32.style.py",
     "scifi-neon": "scifi_neon.style.py",
     "topdown-rpg": "topdown_rpg.style.py",
     "homelab-16bit": "homelab_16bit.style.py",

@@ -2,12 +2,19 @@
 
 from __future__ import annotations
 
+from contextlib import nullcontext
 from dataclasses import dataclass
 from typing import Literal
 
 from pixelforge.core.builder import Asset, Layer
 from pixelforge.core.plane import Point2D
 from pixelforge.core.prefabs.atmosphere import PlaneRegion
+from pixelforge.core.surface_maps import (
+    NORMAL_ISO_LEFT,
+    NORMAL_ISO_RIGHT,
+    NORMAL_ISO_TOP,
+    SurfaceMaps,
+)
 from pixelforge.core.types import LightingAngle
 
 Canvas = Asset | Layer
@@ -311,6 +318,119 @@ class IsoRoomGeometry:
         return (fx, fy - ih)
 
 
+def _draw_room_cutaway_slabs(
+    target: Canvas,
+    maps: SurfaceMaps | None,
+    *,
+    icx: int,
+    icy: int,
+    ihw: int,
+    ihh: int,
+    iwall_h: int,
+    iwt: int,
+    ift: int,
+    slab_top_c: int,
+    slab_left_c: int,
+    slab_right_c: int,
+    outline: int | None,
+) -> None:
+    """Render physical cutaway wall and floor thickness slabs with normal/height propagation."""
+    apex_y = icy - ihh
+    left_x = icx - ihw
+    right_x = icx + ihw
+
+    if ift > 0:
+        with maps.height_scope(float(ift) * 0.5) if maps is not None else nullcontext():
+            with maps.normal_scope(NORMAL_ISO_LEFT) if maps is not None else nullcontext():
+                target.polygon(
+                    (
+                        (left_x, icy),
+                        (icx, icy + ihh),
+                        (icx, icy + ihh + ift),
+                        (left_x, icy + ift),
+                    ),
+                    slab_left_c,
+                )
+            with maps.normal_scope(NORMAL_ISO_RIGHT) if maps is not None else nullcontext():
+                target.polygon(
+                    (
+                        (icx, icy + ihh),
+                        (right_x, icy),
+                        (right_x, icy + ift),
+                        (icx, icy + ihh + ift),
+                    ),
+                    slab_right_c,
+                )
+        if outline is not None:
+            target.line(left_x, icy, left_x, icy + ift, outline)
+            target.line(icx, icy + ihh, icx, icy + ihh + ift, outline)
+            target.line(right_x, icy, right_x, icy + ift, outline)
+            target.line(left_x, icy + ift, icx, icy + ihh + ift, outline)
+            target.line(icx, icy + ihh + ift, right_x, icy + ift, outline)
+
+    if iwt <= 0:
+        return
+
+    tx = iwt
+    ty = max(1, round(iwt * 0.5))
+    cap_h = float(ift + iwall_h)
+    with (
+        maps.height_scope(cap_h) if maps is not None else nullcontext(),
+        maps.normal_scope(NORMAL_ISO_TOP) if maps is not None else nullcontext(),
+    ):
+        target.polygon(
+            (
+                (left_x, icy - iwall_h),
+                (icx, apex_y - iwall_h),
+                (icx, apex_y - iwall_h - 2 * ty),
+                (left_x - tx, icy - iwall_h - ty),
+            ),
+            slab_top_c,
+        )
+        target.polygon(
+            (
+                (icx, apex_y - iwall_h),
+                (right_x, icy - iwall_h),
+                (right_x + tx, icy - iwall_h - ty),
+                (icx, apex_y - iwall_h - 2 * ty),
+            ),
+            slab_top_c,
+        )
+
+    end_h = float(ift) + float(iwall_h) * 0.5
+    with maps.height_scope(end_h) if maps is not None else nullcontext():
+        with maps.normal_scope(NORMAL_ISO_LEFT) if maps is not None else nullcontext():
+            target.polygon(
+                (
+                    (left_x - tx, icy - ty + ift),
+                    (left_x, icy + ift),
+                    (left_x, icy - iwall_h),
+                    (left_x - tx, icy - iwall_h - ty),
+                ),
+                slab_left_c,
+            )
+        with maps.normal_scope(NORMAL_ISO_RIGHT) if maps is not None else nullcontext():
+            target.polygon(
+                (
+                    (right_x, icy + ift),
+                    (right_x + tx, icy - ty + ift),
+                    (right_x + tx, icy - iwall_h - ty),
+                    (right_x, icy - iwall_h),
+                ),
+                slab_right_c,
+            )
+
+    if outline is not None:
+        target.line(left_x - tx, icy - iwall_h - ty, icx, apex_y - iwall_h - 2 * ty, outline)
+        target.line(icx, apex_y - iwall_h - 2 * ty, right_x + tx, icy - iwall_h - ty, outline)
+        target.line(left_x - tx, icy - iwall_h - ty, left_x, icy - iwall_h, outline)
+        target.line(right_x + tx, icy - iwall_h - ty, right_x, icy - iwall_h, outline)
+        target.line(left_x - tx, icy - iwall_h - ty, left_x - tx, icy - ty + ift, outline)
+        target.line(left_x - tx, icy - ty + ift, left_x, icy + ift, outline)
+        target.line(right_x + tx, icy - iwall_h - ty, right_x + tx, icy - ty + ift, outline)
+        target.line(right_x + tx, icy - ty + ift, right_x, icy + ift, outline)
+
+
 def iso_room_shell(
     target: Canvas,
     cx: int | float,
@@ -328,6 +448,11 @@ def iso_room_shell(
     wall_seam: int | None = None,
     outline: int | None = None,
     lighting_angle: LightingAngle | None = None,
+    wall_thickness: int = 0,
+    floor_thickness: int = 0,
+    slab_top: int | None = None,
+    slab_left: int | None = None,
+    slab_right: int | None = None,
 ) -> IsoRoomGeometry:
     """Draw a 2:1 isometric room shell and return its `IsoRoomGeometry` spatial context."""
     icx = round(cx)
@@ -335,43 +460,52 @@ def iso_room_shell(
     ihw = max(1, int(hw))
     ihh = max(1, int(hh))
     iwall_h = max(1, int(wall_h))
+    iwt = max(0, int(wall_thickness))
+    ift = max(0, int(floor_thickness))
+    maps = target.surface.maps
 
-    target.iso_tile(icx, icy, ihw * 2, floor, height=ihh * 2)
-    if floor_alt is not None:
-        target.dither(
-            icx - ihw,
-            icy - ihh,
-            ihw * 2,
-            ihh * 2,
-            None,
-            floor_alt,
-            pattern="bayer4",
-            ratio=floor_dither_ratio,
-            mask="opaque",
-        )
+    with maps.height_scope(float(ift)) if maps is not None else nullcontext():
+        target.iso_tile(icx, icy, ihw * 2, floor, height=ihh * 2)
+        if floor_alt is not None:
+            with maps.normal_scope(NORMAL_ISO_TOP) if maps is not None else nullcontext():
+                target.dither(
+                    icx - ihw,
+                    icy - ihh,
+                    ihw * 2,
+                    ihh * 2,
+                    None,
+                    floor_alt,
+                    pattern="bayer4",
+                    ratio=floor_dither_ratio,
+                    mask="opaque",
+                )
 
     apex_y = icy - ihh
     left_x = icx - ihw
     right_x = icx + ihw
 
-    target.polygon(
-        (
-            (left_x, icy),
-            (icx, apex_y),
-            (icx, apex_y - iwall_h),
-            (left_x, icy - iwall_h),
-        ),
-        left_wall,
-    )
-    target.polygon(
-        (
-            (icx, apex_y),
-            (right_x, icy),
-            (right_x, icy - iwall_h),
-            (icx, apex_y - iwall_h),
-        ),
-        right_wall,
-    )
+    wall_mid_h = float(ift) + float(iwall_h) * 0.5
+    with maps.height_scope(wall_mid_h) if maps is not None else nullcontext():
+        with maps.normal_scope(NORMAL_ISO_RIGHT) if maps is not None else nullcontext():
+            target.polygon(
+                (
+                    (left_x, icy),
+                    (icx, apex_y),
+                    (icx, apex_y - iwall_h),
+                    (left_x, icy - iwall_h),
+                ),
+                left_wall,
+            )
+        with maps.normal_scope(NORMAL_ISO_LEFT) if maps is not None else nullcontext():
+            target.polygon(
+                (
+                    (icx, apex_y),
+                    (right_x, icy),
+                    (right_x, icy - iwall_h),
+                    (icx, apex_y - iwall_h),
+                ),
+                right_wall,
+            )
 
     if baseboard is not None:
         bb_top, bb_bot = baseboard
@@ -390,6 +524,23 @@ def iso_room_shell(
         target.line(right_x, icy, right_x, icy - iwall_h, outline)
         target.line(left_x, icy, icx, icy + ihh, outline)
         target.line(icx, icy + ihh, right_x, icy, outline)
+
+    if iwt > 0 or ift > 0:
+        _draw_room_cutaway_slabs(
+            target,
+            maps,
+            icx=icx,
+            icy=icy,
+            ihw=ihw,
+            ihh=ihh,
+            iwall_h=iwall_h,
+            iwt=iwt,
+            ift=ift,
+            slab_top_c=floor if slab_top is None else slab_top,
+            slab_left_c=left_wall if slab_left is None else slab_left,
+            slab_right_c=right_wall if slab_right is None else slab_right,
+            outline=outline,
+        )
 
     resolved_lighting: LightingAngle = (
         lighting_angle

@@ -12,6 +12,7 @@ from pixelforge.core.prefabs.details.shadows import (
     power_strip,
 )
 from pixelforge.core.prefabs.details.wall import (
+    iso_wall_guitar,
     wall_ac_unit,
     wall_clock,
     wall_corkboard,
@@ -32,6 +33,7 @@ __all__ = [
     "floor_reflection",
     "iso_cable_catenary",
     "iso_cable_run",
+    "iso_wall_guitar",
     "led_strip",
     "power_strip",
     "wall_ac_unit",

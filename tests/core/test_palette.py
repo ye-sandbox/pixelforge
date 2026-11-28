@@ -209,6 +209,7 @@ def test_single_asset_compiles_across_presets_via_universal_palette(tmp_path: Pa
         "sweetie-16",
         "endesga-32",
         "cozy-pastel",
+        "cozy-32",
         "scifi-neon",
     )
 
@@ -342,11 +343,11 @@ def test_stylepack_ramps_validation_and_lookup() -> None:
 
 
 def test_builtin_presets_define_valid_ramps() -> None:
-    """Verify all 8 built-in presets define at least one validated dark-to-light ramp."""
+    """Verify all 9 built-in presets define at least one validated dark-to-light ramp."""
     from pixelforge.presets import load_all_presets
 
     presets = load_all_presets()
-    assert len(presets) == 8
+    assert len(presets) == 9
     for preset_id, style in presets.items():
         assert style.ramps, f"Preset {preset_id!r} should define at least one color ramp"
         pal = PaletteLookup(style)

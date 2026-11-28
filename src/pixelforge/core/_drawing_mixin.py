@@ -11,7 +11,9 @@ from pixelforge.core.font import draw_indexed_text
 from pixelforge.core.iso import (
     IsoAnchor,
     IsoRampDirection,
+    iso_arch_extrude,
     iso_box,
+    iso_cone,
     iso_cylinder,
     iso_ramp,
     iso_tile,
@@ -309,6 +311,22 @@ class DrawingMixin:
         """Apply directional selective outlining around opaque pixels."""
         self.surface.sel_out(top_color, bottom_color, side_color=side_color)
 
+    def selective_outline(
+        self,
+        outer_color: int,
+        inner_color: int | None = None,
+        *,
+        bounds: tuple[int, int, int, int] | None = None,
+        ignore_colors: Sequence[int] | None = None,
+    ) -> None:
+        """Outline outer alpha boundaries and optional interior material seams."""
+        self.surface.selective_outline(
+            outer_color,
+            inner_color,
+            bounds=bounds,
+            ignore_colors=ignore_colors,
+        )
+
     def edge_mask(
         self,
         top_color: int | None = None,
@@ -477,6 +495,72 @@ class DrawingMixin:
             outline=outline,
             highlight=highlight,
             anchor=anchor,
+        )
+
+    def iso_cone(
+        self,
+        cx: int | float,
+        cy: int | float,
+        radius: int,
+        h: int,
+        *,
+        side: int,
+        shade: int | None = None,
+        highlight: int | None = None,
+        top_radius: int = 0,
+        top: int | None = None,
+        ry: int | None = None,
+        outline: int | None = None,
+        anchor: IsoAnchor = "bottom",
+    ) -> None:
+        """Draw a 2:1 isometric cone or truncated frustum onto the active surface."""
+        iso_cone(
+            self.surface,
+            cx,
+            cy,
+            radius,
+            h,
+            side=side,
+            shade=shade,
+            highlight=highlight,
+            top_radius=top_radius,
+            top=top,
+            ry=ry,
+            outline=outline,
+            anchor=anchor,
+        )
+
+    def iso_arch_extrude(
+        self,
+        cx: int | float,
+        cy: int | float,
+        span: int,
+        depth: int,
+        h: int,
+        *,
+        axis: Literal["left", "right"] = "right",
+        arch_color: int,
+        side_color: int,
+        shade: int | None = None,
+        highlight: int | None = None,
+        thickness: int = 0,
+        outline: int | None = None,
+    ) -> None:
+        """Draw a 2:1 isometric extruded curved arch or barrel vault onto the active surface."""
+        iso_arch_extrude(
+            self.surface,
+            cx,
+            cy,
+            span,
+            depth,
+            h,
+            axis=axis,
+            arch_color=arch_color,
+            side_color=side_color,
+            shade=shade,
+            highlight=highlight,
+            thickness=thickness,
+            outline=outline,
         )
 
     def iso_ramp(

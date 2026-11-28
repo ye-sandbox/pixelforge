@@ -10,6 +10,7 @@ from pixelforge.core.prefabs.furniture._common import (
 )
 from pixelforge.core.prefabs.furniture.seating import (
     iso_armchair,
+    iso_beanbag,
     iso_bed,
     iso_chair,
     iso_sofa,
@@ -42,6 +43,7 @@ __all__ = [
     "IsoShelfSlots",
     "RackFrontStyle",
     "iso_armchair",
+    "iso_beanbag",
     "iso_bed",
     "iso_chair",
     "iso_coffee_table",

@@ -370,3 +370,48 @@ def test_iso_desk_set_and_chair_point(make_asset: Callable[..., Asset]) -> None:
     assert cx < edge_x
     assert cy > edge_y
     assert asset.root_surface.data[cy, cx] != TRANSPARENT_INDEX
+
+
+def test_cozy_micro_props_beanbag_curtain_and_wall_guitar(
+    make_asset: Callable[..., Asset],
+) -> None:
+    """Verify `iso_beanbag`, `iso_curtain`, and `iso_wall_guitar` render cleanly."""
+    asset = make_asset(96, 80)
+    p = asset.pal
+    sx, sy = prefabs.iso_beanbag(
+        asset,
+        30,
+        54,
+        body=p.SKY,
+        shade=p.SKY_DARK,
+        highlight=p.CLOUD,
+        outline=p.INK,
+    )
+    assert asset.get(sx, sy) != TRANSPARENT_INDEX
+
+    prefabs.iso_curtain(
+        asset,
+        (52, 16),
+        (70, 25),
+        (52, 42),
+        fabric=p.WOOD_M,
+        fold=p.WOOD_D,
+        rod=p.METAL_M,
+        tieback=p.SUN,
+        outline=p.INK,
+    )
+    assert np.any(asset.root_surface.data == p.WOOD_M)
+
+    prefabs.iso_wall_guitar(
+        asset,
+        (74, 24),
+        (88, 31),
+        (74, 48),
+        body=p.WOOD_L,
+        shade=p.WOOD_D,
+        neck=p.WOOD_M,
+        strings=p.CLOUD,
+        outline=p.INK,
+    )
+    assert np.any(asset.root_surface.data == p.WOOD_L)
+    assert np.any(asset.root_surface.data == p.CLOUD)

@@ -485,3 +485,138 @@ def test_iso_portal_door_and_window_prefabs(make_asset: Callable[..., Asset]) ->
         prefabs.iso_portal_door(asset, room, "front", frame=p.WOOD_D, panel=p.WOOD_M)  # type: ignore[arg-type]
     with pytest.raises(ValueError, match="Unsupported wall side"):
         prefabs.iso_room_window(asset, room, "front", frame=p.METAL_M, sky=p.SKY)  # type: ignore[arg-type]
+
+
+def test_iso_room_shell_cutaway_slabs_and_surface_maps(make_asset: Callable[..., Asset]) -> None:
+    """Verify `wall_thickness` and `floor_thickness` render cutaway slabs and propagate maps."""
+    from pixelforge.core.types import TRANSPARENT_INDEX, AssetSpec
+
+    asset_plain = make_asset(width=140, height=120)
+    p = asset_plain.pal
+    prefabs.iso_room_shell(
+        asset_plain,
+        70,
+        70,
+        32,
+        16,
+        28,
+        floor=p.FLOOR,
+        left_wall=p.WALL_L,
+        right_wall=p.WALL_R,
+        outline=p.INK,
+    )
+    # No slab below front corner when floor_thickness == 0
+    assert asset_plain.get(70, 88) == TRANSPARENT_INDEX
+
+    asset_slab = Asset(
+        AssetSpec(
+            id="slab_probe",
+            style_id=asset_plain.style.id,
+            perspective="iso-2:1",
+            width=140,
+            height=120,
+        ),
+        asset_plain.style,
+        track_maps=True,
+    )
+    ps = asset_slab.pal
+    prefabs.iso_room_shell(
+        asset_slab,
+        70,
+        70,
+        32,
+        16,
+        28,
+        floor=ps.FLOOR,
+        left_wall=ps.WALL_L,
+        right_wall=ps.WALL_R,
+        outline=ps.INK,
+        wall_thickness=6,
+        floor_thickness=8,
+        slab_top=ps.WOOD_L,
+        slab_left=ps.WOOD_M,
+        slab_right=ps.WOOD_D,
+    )
+
+    # Floor slab extends downward by floor_thickness=8 below (70, 86)
+    assert asset_slab.get(60, 86) == ps.WOOD_M
+    assert asset_slab.get(80, 86) == ps.WOOD_D
+    assert asset_slab.get(70, 94) == ps.INK
+
+    # Wall top cap extends above left wall top (e.g. around x=54, y=33)
+    assert np.any(asset_slab.root_surface.data == ps.WOOD_L)
+
+    maps = asset_slab.root_surface.maps
+    assert maps is not None
+    # Wall top cap has higher height than floor slab
+    top_cap_h = float(maps.height_data[asset_slab.root_surface.data == ps.WOOD_L].mean())
+    floor_slab_h = float(maps.height_data[asset_slab.root_surface.data == ps.WOOD_M].mean())
+    assert top_cap_h > floor_slab_h
+
+
+def test_round_room_vehicle_shell_and_railway_track(make_asset: Callable[..., Asset]) -> None:
+    """Verify `iso_round_room_shell`, `iso_vehicle_shell`, and `iso_railway_track`."""
+    asset = make_asset(width=140, height=120)
+    p = asset.pal
+    prefabs.iso_round_room_shell(
+        asset,
+        70,
+        72,
+        24,
+        22,
+        floor=p.FLOOR,
+        wall=p.WALL_L,
+        wall_shade=p.WALL_R,
+        floor_thickness=4,
+        wall_thickness=3,
+        slab_top=p.WOOD_L,
+        slab_side=p.WOOD_D,
+        baseboard=p.WOOD_M,
+        outline=p.INK,
+    )
+    assert np.any(asset.root_surface.data == p.FLOOR)
+    assert np.any(asset.root_surface.data == p.WALL_L)
+    assert np.any(asset.root_surface.data == p.WOOD_L)
+
+    veh = make_asset(width=140, height=120)
+    pv = veh.pal
+    geom = prefabs.iso_vehicle_shell(
+        veh,
+        70,
+        66,
+        56,
+        28,
+        22,
+        axis="right",
+        floor=pv.FLOOR,
+        wall_back=pv.WALL_L,
+        wall_end=pv.WALL_R,
+        roof_color=pv.WOOD_M,
+        roof_shade=pv.WOOD_D,
+        chassis_color=pv.METAL_D,
+        floor_thickness=4,
+        roof_h=6,
+        outline=pv.INK,
+    )
+    assert geom.wall_h == 22
+    assert np.any(veh.root_surface.data == pv.FLOOR)
+    assert np.any(veh.root_surface.data == pv.WOOD_M)
+    assert np.any(veh.root_surface.data == pv.METAL_D)
+
+    trk = make_asset(width=120, height=80)
+    pt = trk.pal
+    prefabs.iso_railway_track(
+        trk,
+        60,
+        44,
+        64,
+        axis="left",
+        rail_color=pt.METAL_M,
+        rail_highlight=pt.METAL_H,
+        sleeper_color=pt.WOOD_M,
+        ballast_color=pt.WOOD_D,
+        outline=pt.INK,
+    )
+    assert np.any(trk.root_surface.data == pt.METAL_M)
+    assert np.any(trk.root_surface.data == pt.WOOD_M)
+    assert np.any(trk.root_surface.data == pt.WOOD_D)

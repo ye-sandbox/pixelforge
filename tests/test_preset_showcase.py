@@ -128,3 +128,51 @@ def test_universal_palette_portable_asset_across_showcase_presets() -> None:
         rgba = surface_to_rgba(bundle.rendered_frames[0].surface, style)
         assert rgba.shape == (24, 24, 4)
         assert bool(np.any(rgba[:, :, 3] == 255))
+
+
+def test_cozy_32_preset_ramps_and_selective_outline() -> None:
+    """Verify `cozy-32` preset loads with 32 colors, ramps, and renders via `selective_outline`."""
+    styles = load_all_styles(ROOT_DIR / "styles")
+    assert "cozy-32" in styles
+    style = styles["cozy-32"]
+    assert len(style.palette) == 32
+    assert style.palette[0].name == "COCOA_OUTLINE"
+    assert {"wood", "linen", "foliage", "sky", "skin", "warm", "pastel", "stone"}.issubset(
+        style.ramps
+    )
+
+    def render_cozy(a: Asset) -> None:
+        a.rect(4, 4, 8, 12, a.pal["OAK_L"], fill=True)
+        a.rect(12, 4, 8, 12, a.pal["CREAM"], fill=True)
+        a.selective_outline(a.pal["COCOA_OUTLINE"], a.pal["ESPRESSO"])
+
+    spec = AssetSpec(
+        id="cozy_32_probe",
+        style_id="cozy-32",
+        perspective="iso-2:1",
+        width=24,
+        height=24,
+    )
+    loaded = LoadedAsset(SPEC=spec, render=render_cozy)
+    bundle = export_asset_bundle(loaded, style, ExportBundleOptions(emissive=False))
+    surf = bundle.rendered_frames[0].surface
+    assert surf.get(3, 8) == 0
+    assert surf.get(12, 8) == 1
+
+
+@pytest.mark.parametrize("asset_id", ("cozy_room_iso", "cozy_hut_iso", "cozy_train_iso"))
+def test_cozy_32_pilot_showcase_assets_export_and_isolate_emissive(asset_id: str) -> None:
+    """Verify Track M `cozy-32` pilot showcase assets export with binary alpha."""
+    styles = load_all_styles(ROOT_DIR / "styles")
+    style = styles["cozy-32"]
+    asset_path = ROOT_DIR / "assets" / "showcase" / f"{asset_id}.asset.py"
+    loaded = load_asset_module(asset_path)
+    assert loaded.SPEC.style_id == "cozy-32"
+
+    bundle = export_asset_bundle(loaded, style, ExportBundleOptions(emissive=True))
+    assert bundle.manifest.id == asset_id
+    for rendered in bundle.rendered_frames:
+        rgba = surface_to_rgba(rendered.surface, style)
+        alpha = rgba[:, :, 3]
+        assert set(np.unique(alpha).tolist()).issubset({0, 255})
+        assert bool(np.any(alpha == 255))
