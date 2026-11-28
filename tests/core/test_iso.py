@@ -5,7 +5,15 @@ from __future__ import annotations
 import numpy as np
 import pytest
 
-from pixelforge.core.iso import iso_box, iso_cylinder, iso_project, iso_ramp, iso_tile
+from pixelforge.core.iso import (
+    iso_arch_extrude,
+    iso_box,
+    iso_cone,
+    iso_cylinder,
+    iso_project,
+    iso_ramp,
+    iso_tile,
+)
 from pixelforge.core.surface import IndexedSurface
 from pixelforge.core.types import TRANSPARENT_INDEX
 
@@ -136,4 +144,64 @@ def test_iso_cylinder_and_iso_ramp() -> None:
             left=2,
             right=3,
             direction="up",  # type: ignore[arg-type]
+        )
+
+
+def test_iso_cone_and_iso_arch_extrude() -> None:
+    """Verify `iso_cone` and `iso_arch_extrude` geometry, shading, outline, and maps."""
+    s_cone = IndexedSurface(40, 40, track_maps=True)
+    iso_cone(
+        s_cone,
+        20,
+        30,
+        radius=10,
+        h=16,
+        side=2,
+        shade=3,
+        highlight=4,
+        top_radius=3,
+        top=5,
+        outline=0,
+        anchor="bottom",
+    )
+    assert s_cone.get(20, 14) == 5
+    assert np.count_nonzero(s_cone.data == 2) > 0
+    assert np.count_nonzero(s_cone.data == 3) > 0
+    assert np.count_nonzero(s_cone.data == 4) > 0
+    assert np.count_nonzero(s_cone.data == 0) > 0
+    assert s_cone.maps is not None
+    assert float(s_cone.maps.height_data[14, 20]) > float(s_cone.maps.height_data[30, 20])
+
+    for axis in ("right", "left"):
+        s_arch = IndexedSurface(48, 48, track_maps=True)
+        iso_arch_extrude(
+            s_arch,
+            24,
+            28,
+            span=16,
+            depth=10,
+            h=12,
+            axis=axis,
+            arch_color=2,
+            side_color=3,
+            shade=4,
+            highlight=5,
+            thickness=3,
+            outline=0,
+        )
+        assert np.count_nonzero(s_arch.data == 2) > 0
+        assert np.count_nonzero(s_arch.data == 3) > 0
+        assert np.count_nonzero(s_arch.data == 0) > 0
+
+    with pytest.raises(ValueError, match="Unsupported iso_arch_extrude axis"):
+        iso_arch_extrude(
+            IndexedSurface(24, 24),
+            12,
+            12,
+            span=8,
+            depth=6,
+            h=6,
+            axis="up",  # type: ignore[arg-type]
+            arch_color=1,
+            side_color=2,
         )
