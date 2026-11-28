@@ -177,7 +177,7 @@ def score_asset_deterministic(
     )
     silhouette_penalty = 6 * hits.get("craft-contrast", 0) + (8 if opaque_ratio < 0.05 else 0)
     lighting_penalty = 5 * hits.get("craft-lighting", 0) + 6 * hits.get("craft-pillow-shading", 0)
-    cluster_penalty = 4 * hits.get("craft-jaggies", 0) + 3 * hits.get("orphan-pixel", 0)
+    cluster_penalty = 4 * hits.get("craft-jaggies", 0) + 3 * hits.get("orphan-pixels", 0)
     state_penalty = 6 * hits.get("craft-noop-delta", 0)
     anchor_penalty = 5 * hits.get("craft-anchor-fidelity", 0) + 8 * hits.get("missing-anchors", 0)
 
