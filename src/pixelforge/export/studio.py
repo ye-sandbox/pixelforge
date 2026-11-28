@@ -625,6 +625,42 @@ _STUDIO_HTML: Final[str] = """<!doctype html>
     content: ""; position: absolute; right: 1px; top: 1px;
     width: 4px; height: 4px; border-radius: 50%; background: #ffffff;
   }
+  .ui-playground {
+    flex: 1; overflow: auto; padding: 16px; display: none;
+    grid-template-columns: repeat(auto-fit, minmax(360px, 1fr));
+    gap: 16px; align-content: start;
+  }
+  .ui-playground.active { display: grid; }
+  .ui-card {
+    background: var(--panel); border: 1px solid var(--border); border-radius: 8px;
+    padding: 12px; display: flex; flex-direction: column; gap: 10px;
+  }
+  .ui-card-head {
+    display: flex; align-items: center; justify-content: space-between; gap: 8px;
+    border-bottom: 1px solid var(--border); padding-bottom: 8px;
+  }
+  .ui-card-head h2 { margin: 0; font-size: 13px; color: var(--text); }
+  .ui-controls {
+    display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: 12px;
+  }
+  .ui-controls label {
+    display: inline-flex; align-items: center; gap: 5px; color: var(--muted);
+  }
+  .ui-stage-box {
+    min-height: 180px; border: 1px solid var(--border); border-radius: 6px;
+    padding: 16px; display: flex; align-items: center; justify-content: center;
+    overflow: auto;
+  }
+  .ui-stage-box.bg-dark { background: #111827; }
+  .ui-stage-box.bg-slate { background: #334155; }
+  .ui-stage-box.bg-light { background: #e6edf3; }
+  .ui-stage-box.bg-panel { background: #0d1117; }
+  textarea.ui-text-input {
+    width: 100%; min-height: 68px; resize: vertical;
+    background: var(--bg); color: var(--text); border: 1px solid var(--border);
+    border-radius: 6px; padding: 6px 8px; font: inherit; font-size: 12px;
+  }
+  .ui-meta-note { font-size: 11px; color: var(--muted); }
 </style>
 </head>
 <body>
@@ -648,6 +684,7 @@ _STUDIO_HTML: Final[str] = """<!doctype html>
       <div class="group">
         <button id="mode-frame" class="active" type="button">Frame</button>
         <button id="mode-sheet" type="button">Spritesheet</button>
+        <button id="mode-ui" type="button">UI Playground</button>
       </div>
       <div class="group" id="state-buttons"></div>
       <div class="group">
@@ -691,6 +728,77 @@ _STUDIO_HTML: Final[str] = """<!doctype html>
 
     <div id="viewport" class="viewport-wrap checker-dark">
       <canvas id="stage"></canvas>
+    </div>
+
+    <div id="ui-playground" class="ui-playground">
+      <section class="ui-card" id="ui-nineslice-card">
+        <div class="ui-card-head">
+          <h2>9-Slice Live Resizer</h2>
+          <select id="ui-ns-select" aria-label="9-Slice asset"></select>
+        </div>
+        <div class="ui-controls">
+          <div class="group" id="ui-ns-states"></div>
+          <label>W <input id="ui-ns-width" type="range" min="16" max="256" value="96" />
+            <span id="ui-ns-width-val">96</span>px</label>
+          <label>H <input id="ui-ns-height" type="range" min="16" max="192" value="48" />
+            <span id="ui-ns-height-val">48</span>px</label>
+          <label>Zoom
+            <select id="ui-ns-zoom" aria-label="9-Slice zoom">
+              <option value="1">1x</option>
+              <option value="2">2x</option>
+              <option value="3">3x</option>
+              <option value="4" selected>4x</option>
+              <option value="6">6x</option>
+              <option value="8">8x</option>
+            </select>
+          </label>
+          <button id="ui-ns-guides" class="active" type="button">Guides</button>
+        </div>
+        <div id="ui-ns-box" class="ui-stage-box checker-dark">
+          <canvas id="ui-ns-canvas"></canvas>
+        </div>
+        <div id="ui-ns-info" class="ui-meta-note">Select a 9-slice UI asset to resize.</div>
+      </section>
+
+      <section class="ui-card" id="ui-font-card">
+        <div class="ui-card-head">
+          <h2>Bitmap Font Tester</h2>
+          <select id="ui-font-select" aria-label="Bitmap font asset"></select>
+        </div>
+        <textarea
+          id="ui-font-text"
+          class="ui-text-input"
+          aria-label="Bitmap font preview text"
+        >Energia: 1.250 kW
+Atenção! Conexão estável — 98%
+Configurações &amp; Inventário (12/24)</textarea>
+        <div class="ui-controls">
+          <button id="ui-font-prop" class="active" type="button">Proportional</button>
+          <button id="ui-font-tabular" class="active" type="button">Tabular Digits</button>
+          <label>Contrast
+            <select id="ui-font-bg" aria-label="Font contrast background">
+              <option value="bg-dark">Dark Panel</option>
+              <option value="bg-slate">Slate Panel</option>
+              <option value="bg-light">Light Panel</option>
+              <option value="bg-panel">9-Slice Panel</option>
+            </select>
+          </label>
+          <label>Zoom
+            <select id="ui-font-zoom" aria-label="Font zoom">
+              <option value="1">1x</option>
+              <option value="2">2x</option>
+              <option value="3" selected>3x</option>
+              <option value="4">4x</option>
+              <option value="6">6x</option>
+              <option value="8">8x</option>
+            </select>
+          </label>
+        </div>
+        <div id="ui-font-box" class="ui-stage-box bg-dark">
+          <canvas id="ui-font-canvas"></canvas>
+        </div>
+        <div id="ui-font-info" class="ui-meta-note">Select a bitmap font asset to test.</div>
+      </section>
     </div>
 
     <div class="status-bar">
@@ -738,6 +846,18 @@ _STUDIO_HTML: Final[str] = """<!doctype html>
     selectedAnchor: null,
     selectedHitbox: null,
     selectedMountIdx: null,
+    nsId: null,
+    nsState: null,
+    nsWidth: 96,
+    nsHeight: 48,
+    nsZoom: 4,
+    nsGuides: true,
+    fontId: null,
+    fontProportional: true,
+    fontTabular: true,
+    fontBg: "bg-dark",
+    fontZoom: 3,
+    glyphInkCache: new Map(),
     imgCache: new Map(),
     animTimer: null,
   };
@@ -975,6 +1095,9 @@ _STUDIO_HTML: Final[str] = """<!doctype html>
 
     el("mode-frame").classList.toggle("active", ui.viewMode === "frame");
     el("mode-sheet").classList.toggle("active", ui.viewMode === "sheet");
+    el("mode-ui").classList.toggle("active", ui.viewMode === "ui");
+    el("viewport").style.display = ui.viewMode === "ui" ? "none" : "flex";
+    el("ui-playground").classList.toggle("active", ui.viewMode === "ui");
 
     const stWrap = el("state-buttons");
     stWrap.innerHTML = "";
@@ -1143,18 +1266,355 @@ _STUDIO_HTML: Final[str] = """<!doctype html>
     if (asset) {
       if (!asset.states.includes(ui.stateName)) ui.stateName = asset.states[0];
       ui.frame = 0;
+      if (asset.nineSlice) {
+        ui.nsId = asset.id;
+        ui.nsState = asset.states[0];
+      }
+      if (asset.font) {
+        ui.fontId = asset.id;
+      }
     }
     renderSidebar();
     renderControls();
     renderInspector();
     resetAnimLoop();
     drawStage();
+    if (ui.viewMode === "ui") renderUiPlayground();
+  }
+
+  function nineSliceAssets() {
+    return ui.catalog ? ui.catalog.assets.filter((a) => Boolean(a.nineSlice)) : [];
+  }
+
+  function fontAssets() {
+    return ui.catalog ? ui.catalog.assets.filter((a) => Boolean(a.font)) : [];
+  }
+
+  function drawNineSlice1x(srcImg, ns, targetW, targetH) {
+    const off = document.createElement("canvas");
+    off.width = targetW;
+    off.height = targetH;
+    const octx = off.getContext("2d");
+    octx.imageSmoothingEnabled = false;
+    const sw = srcImg.width;
+    const sh = srcImg.height;
+    const l = Math.min(ns.left, sw);
+    const r = Math.min(ns.right, sw - l);
+    const t = Math.min(ns.top, sh);
+    const b = Math.min(ns.bottom, sh - t);
+    const smw = Math.max(1, sw - l - r);
+    const smh = Math.max(1, sh - t - b);
+    const dmw = Math.max(0, targetW - l - r);
+    const dmh = Math.max(0, targetH - t - b);
+
+    if (l > 0 && t > 0) octx.drawImage(srcImg, 0, 0, l, t, 0, 0, l, t);
+    if (dmw > 0 && t > 0) octx.drawImage(srcImg, l, 0, smw, t, l, 0, dmw, t);
+    if (r > 0 && t > 0) octx.drawImage(srcImg, sw - r, 0, r, t, targetW - r, 0, r, t);
+
+    if (l > 0 && dmh > 0) octx.drawImage(srcImg, 0, t, l, smh, 0, t, l, dmh);
+    if (dmw > 0 && dmh > 0) octx.drawImage(srcImg, l, t, smw, smh, l, t, dmw, dmh);
+    if (r > 0 && dmh > 0) octx.drawImage(srcImg, sw - r, t, r, smh, targetW - r, t, r, dmh);
+
+    if (l > 0 && b > 0) octx.drawImage(srcImg, 0, sh - b, l, b, 0, targetH - b, l, b);
+    if (dmw > 0 && b > 0) octx.drawImage(srcImg, l, sh - b, smw, b, l, targetH - b, dmw, b);
+    if (r > 0 && b > 0) {
+      octx.drawImage(srcImg, sw - r, sh - b, r, b, targetW - r, targetH - b, r, b);
+    }
+    return off;
+  }
+
+  async function drawNineSlicePlayground() {
+    const list = nineSliceAssets();
+    const sel = el("ui-ns-select");
+    const canvas = el("ui-ns-canvas");
+    const info = el("ui-ns-info");
+    const stWrap = el("ui-ns-states");
+    sel.innerHTML = "";
+    stWrap.innerHTML = "";
+    if (!list.length) {
+      const opt = document.createElement("option");
+      opt.textContent = "none";
+      sel.appendChild(opt);
+      canvas.width = 1;
+      canvas.height = 1;
+      info.textContent = "No 9-slice assets in catalog.";
+      return;
+    }
+    if (!ui.nsId || !list.some((a) => a.id === ui.nsId)) ui.nsId = list[0].id;
+    for (const a of list) {
+      const opt = document.createElement("option");
+      opt.value = a.id;
+      opt.textContent = `${a.id} (${a.width}x${a.height})`;
+      sel.appendChild(opt);
+    }
+    sel.value = ui.nsId;
+
+    const asset = list.find((a) => a.id === ui.nsId) || list[0];
+    if (!ui.nsState || !asset.states.includes(ui.nsState)) ui.nsState = asset.states[0];
+    for (const st of asset.states) {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.textContent = st;
+      btn.className = st === ui.nsState ? "active" : "";
+      btn.onclick = () => {
+        ui.nsState = st;
+        drawNineSlicePlayground();
+      };
+      stWrap.appendChild(btn);
+    }
+
+    const ns = asset.nineSlice;
+    const minW = Math.max(8, ns.left + ns.right + 1);
+    const minH = Math.max(8, ns.top + ns.bottom + 1);
+    const wInput = el("ui-ns-width");
+    const hInput = el("ui-ns-height");
+    wInput.min = String(minW);
+    hInput.min = String(minH);
+    ui.nsWidth = Math.max(minW, Math.min(256, ui.nsWidth));
+    ui.nsHeight = Math.max(minH, Math.min(192, ui.nsHeight));
+    wInput.value = String(ui.nsWidth);
+    hInput.value = String(ui.nsHeight);
+    el("ui-ns-width-val").textContent = String(ui.nsWidth);
+    el("ui-ns-height-val").textContent = String(ui.nsHeight);
+
+    const srcImg = await loadImg(spriteUrl(asset, { state: ui.nsState, frame: 0 }));
+    if (!srcImg) return;
+    const oneX = drawNineSlice1x(srcImg, ns, ui.nsWidth, ui.nsHeight);
+    const z = ui.nsZoom;
+    canvas.width = ui.nsWidth * z;
+    canvas.height = ui.nsHeight * z;
+    const nctx = canvas.getContext("2d");
+    nctx.clearRect(0, 0, canvas.width, canvas.height);
+    nctx.imageSmoothingEnabled = false;
+    nctx.drawImage(oneX, 0, 0, canvas.width, canvas.height);
+
+    if (ui.nsGuides) {
+      nctx.save();
+      nctx.strokeStyle = "rgba(121, 192, 255, 0.7)";
+      nctx.setLineDash([4, 3]);
+      nctx.lineWidth = 1;
+      for (const gx of [ns.left, ui.nsWidth - ns.right]) {
+        nctx.beginPath();
+        nctx.moveTo(gx * z + 0.5, 0);
+        nctx.lineTo(gx * z + 0.5, canvas.height);
+        nctx.stroke();
+      }
+      for (const gy of [ns.top, ui.nsHeight - ns.bottom]) {
+        nctx.beginPath();
+        nctx.moveTo(0, gy * z + 0.5);
+        nctx.lineTo(canvas.width, gy * z + 0.5);
+        nctx.stroke();
+      }
+      nctx.restore();
+    }
+    info.textContent =
+      `${asset.id} [${ui.nsState}] | ${ui.nsWidth}x${ui.nsHeight} @ ${z}x | ` +
+      `margins L=${ns.left} R=${ns.right} T=${ns.top} B=${ns.bottom}`;
+  }
+
+  function extractGlyphInkMap(atlasImg, fontSpec, cacheKey) {
+    const cached = ui.glyphInkCache.get(cacheKey);
+    if (cached) return cached;
+    const tmp = document.createElement("canvas");
+    tmp.width = atlasImg.width;
+    tmp.height = atlasImg.height;
+    const tctx = tmp.getContext("2d");
+    tctx.drawImage(atlasImg, 0, 0);
+    const pixels = tctx.getImageData(0, 0, tmp.width, tmp.height).data;
+    const map = new Map();
+    let maxDigitInk = 0;
+
+    for (const g of fontSpec.glyphs) {
+      let minCol = fontSpec.glyph_width;
+      let maxCol = -1;
+      for (let gx = 0; gx < fontSpec.glyph_width; gx++) {
+        for (let gy = 0; gy < g.height; gy++) {
+          const px = g.x + gx;
+          const py = g.y + gy;
+          if (px >= tmp.width || py >= tmp.height) continue;
+          const alpha = pixels[(py * tmp.width + px) * 4 + 3];
+          if (alpha > 0) {
+            if (gx < minCol) minCol = gx;
+            if (gx > maxCol) maxCol = gx;
+          }
+        }
+      }
+      const inkW = maxCol >= minCol ? maxCol - minCol + 1 : 0;
+      const entry = {
+        char: g.char,
+        sx: g.x + (inkW > 0 ? minCol : 0),
+        sy: g.y,
+        rawX: g.x,
+        inkW,
+        fullW: fontSpec.glyph_width,
+        h: g.height,
+      };
+      map.set(g.char, entry);
+      if (g.char >= "0" && g.char <= "9" && inkW > maxDigitInk) {
+        maxDigitInk = inkW;
+      }
+    }
+    const result = { map, maxDigitInk: maxDigitInk || fontSpec.glyph_width };
+    ui.glyphInkCache.set(cacheKey, result);
+    return result;
+  }
+
+  async function drawFontPlayground() {
+    const list = fontAssets();
+    const sel = el("ui-font-select");
+    const canvas = el("ui-font-canvas");
+    const info = el("ui-font-info");
+    const box = el("ui-font-box");
+    box.className = "ui-stage-box " + ui.fontBg;
+    sel.innerHTML = "";
+    if (!list.length) {
+      const opt = document.createElement("option");
+      opt.textContent = "none";
+      sel.appendChild(opt);
+      canvas.width = 1;
+      canvas.height = 1;
+      info.textContent = "No bitmap font assets in catalog.";
+      return;
+    }
+    if (!ui.fontId || !list.some((a) => a.id === ui.fontId)) ui.fontId = list[0].id;
+    for (const a of list) {
+      const opt = document.createElement("option");
+      opt.value = a.id;
+      opt.textContent = `${a.id} (${a.font.preset})`;
+      sel.appendChild(opt);
+    }
+    sel.value = ui.fontId;
+
+    const asset = list.find((a) => a.id === ui.fontId) || list[0];
+    const fontSpec = asset.font;
+    const atlasUrl = spriteUrl(asset, { state: asset.states[0], frame: 0 });
+    const atlasImg = await loadImg(atlasUrl);
+    if (!atlasImg) return;
+
+    const { map, maxDigitInk } = extractGlyphInkMap(atlasImg, fontSpec, atlasUrl);
+    const text = el("ui-font-text").value || "";
+    const lines = text.split("\\n");
+    const ls = fontSpec.letter_spacing;
+    const spaceAdv = fontSpec.space_advance || fontSpec.glyph_width;
+    const missing = new Set();
+
+    const laidOut = lines.map((line) => {
+      let cx = 0;
+      const items = [];
+      for (const ch of line) {
+        if (ch === " ") {
+          cx += spaceAdv;
+          continue;
+        }
+        const g = map.get(ch) || map.get(ch.toUpperCase()) || map.get("?");
+        if (!map.has(ch)) missing.add(ch);
+        if (!g) {
+          cx += spaceAdv;
+          continue;
+        }
+        if (ui.fontProportional) {
+          const drawW = g.inkW > 0 ? g.inkW : g.fullW;
+          const isDigit = ch >= "0" && ch <= "9";
+          if (ui.fontTabular && isDigit) {
+            const xOff = Math.floor((maxDigitInk - drawW) / 2);
+            items.push({ g, sx: g.sx, drawW, dx: cx + xOff });
+            cx += maxDigitInk + ls;
+          } else {
+            items.push({ g, sx: g.sx, drawW, dx: cx });
+            cx += drawW + ls;
+          }
+        } else {
+          items.push({ g, sx: g.rawX, drawW: g.fullW, dx: cx });
+          cx += g.fullW + ls;
+        }
+      }
+      const lineW = items.length ? Math.max(0, cx - ls) : 0;
+      return { items, lineW };
+    });
+
+    const textW = Math.max(1, ...laidOut.map((l) => l.lineW));
+    const textH = Math.max(
+      fontSpec.glyph_height,
+      (lines.length - 1) * fontSpec.line_height + fontSpec.glyph_height
+    );
+
+    let padL = 4;
+    let padT = 4;
+    let totalW = textW + 8;
+    let totalH = textH + 8;
+    let panelImg = null;
+    let panelNs = null;
+    if (ui.fontBg === "bg-panel") {
+      const nsList = nineSliceAssets();
+      const nsAsset = nsList.find((a) => a.id === ui.nsId) || nsList[0];
+      if (nsAsset) {
+        panelNs = nsAsset.nineSlice;
+        panelImg = await loadImg(
+          spriteUrl(nsAsset, { state: ui.nsState || nsAsset.states[0], frame: 0 })
+        );
+        padL = Math.max(4, panelNs.left + 2);
+        padT = Math.max(4, panelNs.top + 2);
+        const padR = Math.max(4, panelNs.right + 2);
+        const padB = Math.max(4, panelNs.bottom + 2);
+        totalW = Math.max(panelNs.left + panelNs.right + 4, textW + padL + padR);
+        totalH = Math.max(panelNs.top + panelNs.bottom + 4, textH + padT + padB);
+      }
+    }
+
+    const oneX = document.createElement("canvas");
+    oneX.width = totalW;
+    oneX.height = totalH;
+    const octx = oneX.getContext("2d");
+    octx.imageSmoothingEnabled = false;
+    if (panelImg && panelNs) {
+      const bg1x = drawNineSlice1x(panelImg, panelNs, totalW, totalH);
+      octx.drawImage(bg1x, 0, 0);
+    }
+
+    laidOut.forEach((line, lineIdx) => {
+      const dy = padT + lineIdx * fontSpec.line_height;
+      for (const item of line.items) {
+        if (item.g.inkW > 0 || !ui.fontProportional) {
+          octx.drawImage(
+            atlasImg,
+            item.sx, item.g.sy, item.drawW, item.g.h,
+            padL + item.dx, dy, item.drawW, item.g.h
+          );
+        }
+      }
+    });
+
+    const z = ui.fontZoom;
+    canvas.width = totalW * z;
+    canvas.height = totalH * z;
+    const fctx = canvas.getContext("2d");
+    fctx.clearRect(0, 0, canvas.width, canvas.height);
+    fctx.imageSmoothingEnabled = false;
+    fctx.drawImage(oneX, 0, 0, canvas.width, canvas.height);
+
+    const modeLabel = ui.fontProportional
+      ? (ui.fontTabular ? "proportional + tabular" : "proportional")
+      : "fixed/monospace";
+    const missTxt = missing.size ? ` | missing: ${[...missing].join("")}` : "";
+    const dimsTxt = `text ${textW}x${textH}px @ ${z}x`;
+    info.textContent = `${asset.id} (${fontSpec.preset}) | ${modeLabel} | ${dimsTxt}${missTxt}`;
+  }
+
+  function renderUiPlayground() {
+    el("ui-font-prop").classList.toggle("active", ui.fontProportional);
+    el("ui-font-tabular").classList.toggle("active", ui.fontTabular);
+    el("ui-font-tabular").disabled = !ui.fontProportional;
+    el("ui-ns-guides").classList.toggle("active", ui.nsGuides);
+    drawNineSlicePlayground();
+    drawFontPlayground();
+    el("stage-info").textContent = `UI Playground | variant=${ui.variant}`;
   }
 
   async function refreshCatalog() {
     const res = await fetch("/api/catalog", { cache: "no-store" });
     ui.catalog = await res.json();
     ui.imgCache.clear();
+    ui.glyphInkCache.clear();
 
     const pill = el("live-pill");
     pill.textContent = `rev ${ui.catalog.revision}`;
@@ -1184,6 +1644,7 @@ _STUDIO_HTML: Final[str] = """<!doctype html>
     renderInspector();
     resetAnimLoop();
     drawStage();
+    if (ui.viewMode === "ui") renderUiPlayground();
   }
 
   async function pollStatus() {
@@ -1210,8 +1671,12 @@ _STUDIO_HTML: Final[str] = """<!doctype html>
   el("mode-sheet").onclick = () => {
     ui.viewMode = "sheet"; renderControls(); resetAnimLoop(); drawStage();
   };
+  el("mode-ui").onclick = () => {
+    ui.viewMode = "ui"; renderControls(); resetAnimLoop(); renderUiPlayground();
+  };
   el("variant-select").onchange = (e) => {
     ui.variant = e.target.value; renderControls(); renderInspector(); drawStage();
+    if (ui.viewMode === "ui") renderUiPlayground();
   };
   el("day-night-btn").onclick = () => {
     const asset = currentAsset();
@@ -1227,6 +1692,39 @@ _STUDIO_HTML: Final[str] = """<!doctype html>
     renderControls();
     renderInspector();
     drawStage();
+    if (ui.viewMode === "ui") renderUiPlayground();
+  };
+  el("ui-ns-select").onchange = (e) => {
+    ui.nsId = e.target.value; ui.nsState = null; drawNineSlicePlayground();
+    if (ui.fontBg === "bg-panel") drawFontPlayground();
+  };
+  el("ui-ns-width").oninput = (e) => {
+    ui.nsWidth = parseInt(e.target.value, 10) || 64; drawNineSlicePlayground();
+  };
+  el("ui-ns-height").oninput = (e) => {
+    ui.nsHeight = parseInt(e.target.value, 10) || 48; drawNineSlicePlayground();
+  };
+  el("ui-ns-zoom").onchange = (e) => {
+    ui.nsZoom = parseInt(e.target.value, 10) || 4; drawNineSlicePlayground();
+  };
+  el("ui-ns-guides").onclick = () => {
+    ui.nsGuides = !ui.nsGuides; renderUiPlayground();
+  };
+  el("ui-font-select").onchange = (e) => {
+    ui.fontId = e.target.value; drawFontPlayground();
+  };
+  el("ui-font-text").addEventListener("input", () => drawFontPlayground());
+  el("ui-font-prop").onclick = () => {
+    ui.fontProportional = !ui.fontProportional; renderUiPlayground();
+  };
+  el("ui-font-tabular").onclick = () => {
+    ui.fontTabular = !ui.fontTabular; renderUiPlayground();
+  };
+  el("ui-font-bg").onchange = (e) => {
+    ui.fontBg = e.target.value; drawFontPlayground();
+  };
+  el("ui-font-zoom").onchange = (e) => {
+    ui.fontZoom = parseInt(e.target.value, 10) || 3; drawFontPlayground();
   };
   el("bloom-btn").onclick = () => {
     ui.bloom = !ui.bloom; renderControls(); drawStage();

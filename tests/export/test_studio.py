@@ -11,7 +11,13 @@ from typing import cast
 import numpy as np
 
 from pixelforge.core.builder import Asset
-from pixelforge.core.types import AssetSpec, PaletteColor, StylePack
+from pixelforge.core.font import (
+    PTBR_HUD_CHARSET,
+    compute_font_atlas_size,
+    make_bitmap_font_spec,
+    render_font_atlas,
+)
+from pixelforge.core.types import AssetSpec, NineSliceMargins, PaletteColor, StylePack
 from pixelforge.export.bundle import ExportBundleOptions, LoadedAsset, export_asset_bundle
 from pixelforge.export.png import decode_png_to_rgba
 from pixelforge.export.scene import LoadedScene, SceneMountSpec, SceneSpec, export_scene_bundle
@@ -253,3 +259,96 @@ def test_studio_http_handler_over_unix_socket() -> None:
     assert b"200 OK" in head_png
     assert b"Content-Type: image/png" in head_png
     assert decode_png_to_rgba(body_png).shape == (16, 16, 4)
+
+
+def test_studio_ui_playground_catalog_and_html() -> None:
+    """Verify UI Playground HTML controls and catalog metadata for 9-slice and PT-BR fonts."""
+    style = _sample_style()
+    panel_spec = AssetSpec(
+        id="ui_panel",
+        style_id=style.id,
+        perspective="top-down",
+        width=12,
+        height=12,
+        states=("default", "hover", "pressed"),
+        frames=1,
+        fps=1,
+        nine_slice=NineSliceMargins(left=3, right=3, top=3, bottom=3),
+    )
+
+    def _render_panel(a: Asset) -> None:
+        p = a.pal
+        fill = p.LED if a.state == "hover" else p.WALL
+        with a.layer("panel", outline=p.INK):
+            a.rect(0, 0, 12, 12, fill)
+
+    font_spec = make_bitmap_font_spec("4x6", charset=PTBR_HUD_CHARSET, proportional=True)
+    fw, fh = compute_font_atlas_size(font_spec)
+    font_asset_spec = AssetSpec(
+        id="hud_font_4x6",
+        style_id=style.id,
+        perspective="top-down",
+        width=fw,
+        height=fh,
+        states=("default",),
+        frames=1,
+        fps=1,
+        font=font_spec,
+    )
+
+    def _render_font(a: Asset) -> None:
+        p = a.pal
+        render_font_atlas(a, font_spec, p.LED, outline=p.INK)
+
+    opts = ExportBundleOptions(emissive=False)
+    loaded_panel = LoadedAsset(SPEC=panel_spec, render=_render_panel)
+    loaded_font = LoadedAsset(SPEC=font_asset_spec, render=_render_font)
+    bundles = {
+        "ui_panel": export_asset_bundle(loaded_panel, style, opts),
+        "hud_font_4x6": export_asset_bundle(loaded_font, style, opts),
+    }
+    state = StudioState()
+    state.sync({style.id: style}, bundles)
+
+    catalog = state.catalog_payload()
+    assets_list = cast(list[dict[str, object]], catalog["assets"])
+    by_id = {cast(str, entry["id"]): entry for entry in assets_list}
+
+    assert by_id["ui_panel"]["nineSlice"] == {"left": 3, "right": 3, "top": 3, "bottom": 3}
+    font_meta = cast(dict[str, object], by_id["hud_font_4x6"]["font"])
+    assert font_meta["preset"] == "4x6"
+    assert "ç" in cast(str, font_meta["charset"])
+
+    code, _, body = dispatch_studio_request(state, "/")
+    assert code == 200
+    html = body.decode("utf-8")
+    assert "http://" not in html and "https://" not in html
+    for marker in (
+        'id="mode-ui"',
+        "UI Playground",
+        "9-Slice Live Resizer",
+        'id="ui-ns-select"',
+        'id="ui-ns-width"',
+        'id="ui-ns-height"',
+        'id="ui-ns-zoom"',
+        'id="ui-ns-guides"',
+        "Bitmap Font Tester",
+        'id="ui-font-select"',
+        'id="ui-font-text"',
+        'id="ui-font-prop"',
+        'id="ui-font-tabular"',
+        'id="ui-font-bg"',
+        'id="ui-font-zoom"',
+        "Atenção!",
+        'text.split("\\n")',
+    ):
+        assert marker in html
+
+    for st in ("default", "hover", "pressed"):
+        sc, _, png_bytes = dispatch_studio_request(state, f"/api/sprite/ui_panel?state={st}")
+        assert sc == 200
+        assert decode_png_to_rgba(png_bytes).shape == (12, 12, 4)
+
+    fc, _, font_png = dispatch_studio_request(state, "/api/sprite/hud_font_4x6")
+    assert fc == 200
+    assert decode_png_to_rgba(font_png).shape == (fh, fw, 4)
