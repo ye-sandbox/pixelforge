@@ -106,6 +106,13 @@ _VIOLATION_HINTS: dict[str, str] = {
     "craft-anchor-fidelity": (
         "Keep anchors near the opaque silhouette and hitboxes aligned over actual geometry."
     ),
+    "ui-contrast": ("Ensure UI text and surface colors have >= 40.0 sRGB luminance contrast."),
+    "ui-nine-slice": (
+        "Keep 9-slice margins leaving a >= 1px opaque stretchable core without slicing borders."
+    ),
+    "ui-cursor-hotspot": (
+        "Keep cursor hotspot anchors within pixel bounds [0..w-1]x[0..h-1] over the cursor sprite."
+    ),
 }
 
 

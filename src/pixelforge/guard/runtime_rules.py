@@ -13,6 +13,7 @@ from pixelforge.export.bundle import AssetModule, RenderedFrame, render_asset_fr
 from pixelforge.export.png import surface_to_rgba
 from pixelforge.guard.craft_rules import check_asset_craft
 from pixelforge.guard.types import GuardSeverity, GuardViolation
+from pixelforge.guard.ui_rules import check_asset_ui
 
 ADVISORY_EMISSIVE_BLEED_RATIO: Final[float] = 0.25
 ADVISORY_MIN_COVERAGE_RATIO: Final[float] = 0.05
@@ -394,6 +395,14 @@ def check_asset_runtime(
             style,
             file_path=file_path,
             strict_craft=strict_craft,
+        )
+    )
+    violations.extend(
+        check_asset_ui(
+            asset,
+            first_pass,
+            style,
+            file_path=file_path,
         )
     )
     return violations

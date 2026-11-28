@@ -18,15 +18,18 @@ from pixelforge.guard.runner import (
 from pixelforge.guard.runtime_rules import check_asset_runtime, find_orphan_pixel_coords
 from pixelforge.guard.scene_rules import check_scene_runtime
 from pixelforge.guard.types import GuardSeverity, GuardViolation
+from pixelforge.guard.ui_rules import UI_RULE_NAMES, check_asset_ui
 
 __all__ = [
     "CRAFT_RULE_NAMES",
+    "UI_RULE_NAMES",
     "CheckReport",
     "GuardScope",
     "GuardSeverity",
     "GuardViolation",
     "check_asset_craft",
     "check_asset_runtime",
+    "check_asset_ui",
     "check_ast_file",
     "check_ast_source",
     "check_scene_runtime",

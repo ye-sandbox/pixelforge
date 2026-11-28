@@ -36,7 +36,7 @@ PaletteFlag = Literal[
 _HEX_PATTERN: Final[str] = r"^#[0-9a-fA-F]{6}$"
 
 
-def _hex_luminance(hex_color: str) -> float:
+def hex_luminance(hex_color: str) -> float:
     """Return relative sRGB luminance (0..255 scale) for a validated `#RRGGBB` hex string."""
     r = int(hex_color[1:3], 16)
     g = int(hex_color[3:5], 16)
@@ -145,7 +145,7 @@ class StylePack(BaseModel):
                         f"in style {self.id!r}"
                     )
                     raise ValueError(msg)
-                lum = _hex_luminance(hex_by_name[token])
+                lum = hex_luminance(hex_by_name[token])
                 if lum < prev_lum - 1e-6:
                     msg = (
                         f"Ramp {ramp_name!r} in style {self.id!r} must be ordered dark-to-light: "
