@@ -21,6 +21,7 @@ def test_load_project_config_defaults_when_missing(tmp_path: Path) -> None:
     assert resolved.scale == 1
     assert resolved.indexed_ts is False
     assert resolved.ui_css is False
+    assert resolved.ui_svelte is False
 
 
 def test_load_pixelforge_toml_and_builtin_profiles(tmp_path: Path) -> None:
@@ -36,7 +37,16 @@ targets = ["png", "lut"]
 variant = "high_contrast"
 
 [profiles.custom]
-targets = ["indexed-ts-lazy", "aseprite", "texturepacker", "normals", "height", "sheet", "animate"]
+targets = [
+    "indexed-ts-lazy",
+    "aseprite",
+    "texturepacker",
+    "normals",
+    "height",
+    "sheet",
+    "animate",
+    "ui-svelte",
+]
 emissive = true
 scale = 3
 """.strip(),
@@ -80,6 +90,7 @@ scale = 3
     assert custom.sheet is True
     assert custom.animate is True
     assert custom.emissive is True
+    assert custom.ui_svelte is True
     assert custom.scale == 3
 
 

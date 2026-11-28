@@ -40,6 +40,7 @@ from pixelforge.export.scene import (
     export_scene_bundle,
 )
 from pixelforge.export.ui_css import generate_ui_css, write_ui_css
+from pixelforge.export.ui_svelte import generate_ui_svelte, write_ui_svelte
 from pixelforge.guard.runner import (
     discover_asset_files,
     discover_scene_files,
@@ -153,6 +154,19 @@ def emit_ui_css_bundles(
             else out_dir / "theme.generated.css"
         )
         write_ui_css(css_text, css_path)
+
+
+def emit_ui_svelte_kit(
+    bundles_by_style: dict[str, tuple[StylePack, list[ExportBundleResult]]],
+    out_dir: Path,
+) -> None:
+    """Emit `--ui-svelte` typed Svelte 5 UI primitives into `<out_dir>/ui-svelte/`."""
+    all_manifests = [
+        bundle.manifest
+        for _, style_bundles in bundles_by_style.values()
+        for bundle in style_bundles
+    ]
+    write_ui_svelte(generate_ui_svelte(all_manifests), out_dir)
 
 
 def compile_and_write_asset(
@@ -473,6 +487,7 @@ def _finalize_render_outputs(
     indexed_ts: bool,
     indexed_ts_lazy: bool,
     ui_css: bool = False,
+    ui_svelte: bool = False,
 ) -> None:
     if not filtered:
         all_manifests: dict[str, ExportedAssetManifestEntry] = {
@@ -505,6 +520,9 @@ def _finalize_render_outputs(
             loaded_by_id=loaded_by_id,
         )
 
+    if ui_svelte:
+        emit_ui_svelte_kit(bundles_by_style, out_dir)
+
 
 def _pack_metrics_payload(metrics: PackConsistencyMetrics) -> dict[str, object]:
     return {
@@ -534,6 +552,7 @@ def _emit_render_summary(
     out_dir: Path,
     indexed_ts: bool,
     ui_css: bool = False,
+    ui_svelte: bool = False,
     pack_sheet_path: Path | None = None,
     pack_metrics: PackConsistencyMetrics | None = None,
     output_format: OutputFormat,
@@ -551,6 +570,7 @@ def _emit_render_summary(
             "manifest": str(out_dir / "manifest.json"),
             "indexed_ts": indexed_ts,
             "ui_css": ui_css,
+            "ui_svelte": ui_svelte,
             "rendered": [
                 {
                     "id": e.id,
@@ -596,9 +616,10 @@ def _emit_render_summary(
             out(f"pack_warnings={'; '.join(pack_metrics.warnings)}")
     ts_flag = " indexed_ts=true" if indexed_ts else ""
     css_flag = " ui_css=true" if ui_css else ""
+    svelte_flag = " ui_svelte=true" if ui_svelte else ""
     out(
         f"summary rendered={len(entries)} out={out_dir} "
-        f"manifest={out_dir / 'manifest.json'}{ts_flag}{css_flag}"
+        f"manifest={out_dir / 'manifest.json'}{ts_flag}{css_flag}{svelte_flag}"
     )
 
 
@@ -633,6 +654,7 @@ def render_once(
     indexed_ts: bool,
     indexed_ts_lazy: bool = False,
     ui_css: bool = False,
+    ui_svelte: bool = False,
     atlas: AtlasFormat | None = None,
     scale: int,
     variant: str | None,
@@ -732,6 +754,7 @@ def render_once(
         indexed_ts=indexed_ts,
         indexed_ts_lazy=indexed_ts_lazy,
         ui_css=ui_css,
+        ui_svelte=ui_svelte,
     )
 
     pack_sheet_path: Path | None = None
@@ -752,6 +775,7 @@ def render_once(
         out_dir=out_dir,
         indexed_ts=indexed_ts,
         ui_css=ui_css,
+        ui_svelte=ui_svelte,
         pack_sheet_path=pack_sheet_path,
         pack_metrics=pack_metrics,
         output_format=output_format,

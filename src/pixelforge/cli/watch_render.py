@@ -13,6 +13,7 @@ from pixelforge.cli.render_cmd import (
     compile_style_indexed_bundles,
     emit_indexed_ts_bundles,
     emit_ui_css_bundles,
+    emit_ui_svelte_kit,
 )
 from pixelforge.cli.watch_graph import WatchGraph, scene_deps
 from pixelforge.core.types import StylePack
@@ -154,6 +155,7 @@ def render_watch_full(
     indexed_ts: bool,
     indexed_ts_lazy: bool,
     ui_css: bool = False,
+    ui_svelte: bool = False,
     out: OutputFn,
     err: OutputFn,
 ) -> bool:
@@ -246,6 +248,8 @@ def render_watch_full(
             all_scenes=all_scenes,
             loaded_by_id=graph.assets_by_id,
         )
+    if ui_svelte:
+        emit_ui_svelte_kit(bundles_by_style, out_dir)
 
     graph.initial_render_done = True
     return True
@@ -317,6 +321,7 @@ def render_watch_incremental(
     indexed_ts: bool,
     indexed_ts_lazy: bool,
     ui_css: bool = False,
+    ui_svelte: bool = False,
     out: OutputFn,
     err: OutputFn,
 ) -> bool:
@@ -407,5 +412,14 @@ def render_watch_incremental(
             affected_style_ids,
             out_dir,
             scale=options.scale,
+        )
+    if ui_svelte and (rendered_any or deleted_asset_ids):
+        write_ui_svelte_bundles = [
+            (style, [b for b in graph.bundles_by_id.values() if b.manifest.styleId == sid])
+            for sid, style in styles.items()
+        ]
+        emit_ui_svelte_kit(
+            {style.id: (style, sb) for style, sb in write_ui_svelte_bundles if sb},
+            out_dir,
         )
     return True

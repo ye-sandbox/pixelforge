@@ -24,6 +24,7 @@ BuildTarget = Literal[
     "indexed-ts",
     "indexed-ts-lazy",
     "ui-css",
+    "ui-svelte",
     "atlas",
     "aseprite",
     "texturepacker",
@@ -45,6 +46,7 @@ class BuildProfile(BaseModel):
     emissive: bool | None = None
     indexed_ts: bool | None = None
     ui_css: bool | None = None
+    ui_svelte: bool | None = None
     atlas: AtlasFormat | None = None
 
 
@@ -74,6 +76,7 @@ class ResolvedBuildProfile(BaseModel):
     indexed_ts: bool = False
     indexed_ts_lazy: bool = False
     ui_css: bool = False
+    ui_svelte: bool = False
     atlas: AtlasFormat | None = None
     sheet: bool = False
     animate: bool = False
@@ -302,6 +305,7 @@ def resolve_build_profile(root: Path, profile_name: str | None = None) -> Resolv
         emissive=config.emissive,
         indexed_ts=config.indexed_ts,
         ui_css=config.ui_css,
+        ui_svelte=config.ui_svelte,
         atlas=config.atlas,
     )
     merged = top_level
@@ -319,6 +323,7 @@ def resolve_build_profile(root: Path, profile_name: str | None = None) -> Resolv
         else ("indexed-ts" in target_set or indexed_ts_lazy)
     )
     ui_css = merged.ui_css if merged.ui_css is not None else ("ui-css" in target_set)
+    ui_svelte = merged.ui_svelte if merged.ui_svelte is not None else ("ui-svelte" in target_set)
     emissive = (
         merged.emissive
         if merged.emissive is not None
@@ -339,6 +344,7 @@ def resolve_build_profile(root: Path, profile_name: str | None = None) -> Resolv
         indexed_ts=indexed_ts,
         indexed_ts_lazy=indexed_ts_lazy,
         ui_css=ui_css,
+        ui_svelte=ui_svelte,
         atlas=_resolve_atlas_from_targets(merged.atlas, target_set),
         sheet="sheet" in target_set,
         animate="animate" in target_set,

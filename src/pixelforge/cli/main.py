@@ -151,6 +151,7 @@ def _cmd_render(args: argparse.Namespace, settings: PixelforgeSettings) -> int:
         else bool(args.indexed_ts)
     ) or indexed_ts_lazy
     ui_css = profile.ui_css if args.ui_css is None else bool(args.ui_css)
+    ui_svelte = profile.ui_svelte if args.ui_svelte is None else bool(args.ui_svelte)
     return render_once(
         root,
         asset_id=args.asset_id,
@@ -168,6 +169,7 @@ def _cmd_render(args: argparse.Namespace, settings: PixelforgeSettings) -> int:
         indexed_ts=indexed_ts,
         indexed_ts_lazy=indexed_ts_lazy,
         ui_css=ui_css,
+        ui_svelte=ui_svelte,
         atlas=args.atlas if args.atlas is not None else profile.atlas,
         scale=int(args.scale if args.scale is not None else profile.scale),
         variant=args.variant if args.variant is not None else profile.variant,
@@ -222,6 +224,7 @@ def _cmd_watch(args: argparse.Namespace, settings: PixelforgeSettings) -> int:
         else bool(args.indexed_ts)
     ) or indexed_ts_lazy
     ui_css = profile.ui_css if args.ui_css is None else bool(args.ui_css)
+    ui_svelte = profile.ui_svelte if args.ui_svelte is None else bool(args.ui_svelte)
     return watch_loop(
         root,
         asset_id=args.asset_id,
@@ -236,6 +239,7 @@ def _cmd_watch(args: argparse.Namespace, settings: PixelforgeSettings) -> int:
         indexed_ts=indexed_ts,
         indexed_ts_lazy=indexed_ts_lazy,
         ui_css=ui_css,
+        ui_svelte=ui_svelte,
         atlas=args.atlas if args.atlas is not None else profile.atlas,
         scale=int(args.scale if args.scale is not None else profile.scale),
         variant=args.variant if args.variant is not None else profile.variant,
@@ -675,6 +679,12 @@ def build_parser() -> argparse.ArgumentParser:
         help="Emit theme.generated.css (--pf-*, 9-slice, cursor, and bitmap font helpers)",
     )
     render_p.add_argument(
+        "--ui-svelte",
+        action=argparse.BooleanOptionalAction,
+        default=None,
+        help="Emit typed Svelte 5 UI primitives kit under ui-svelte/",
+    )
+    render_p.add_argument(
         "--atlas",
         choices=("aseprite", "texturepacker", "all"),
         default=None,
@@ -799,6 +809,12 @@ def build_parser() -> argparse.ArgumentParser:
         action=argparse.BooleanOptionalAction,
         default=None,
         help="Emit theme.generated.css (--pf-*, 9-slice, cursor, and bitmap font helpers)",
+    )
+    watch_p.add_argument(
+        "--ui-svelte",
+        action=argparse.BooleanOptionalAction,
+        default=None,
+        help="Emit typed Svelte 5 UI primitives kit under ui-svelte/",
     )
     watch_p.add_argument(
         "--atlas",

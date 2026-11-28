@@ -13,6 +13,7 @@ from pixelforge.core.types import AssetSpec, PaletteColor, StylePack
 from pixelforge.export.bundle import ExportBundleOptions, LoadedAsset, export_asset_bundle
 from pixelforge.export.indexed_ts import export_indexed_ts, write_indexed_ts_bundle
 from pixelforge.export.svelte_types import generate_svelte_manifest_dts
+from pixelforge.export.ui_svelte import generate_ui_svelte, write_ui_svelte
 
 _TSC_BIN = shutil.which("tsc")
 _TSC_FLAGS = (
@@ -202,3 +203,58 @@ def test_indexed_ts_typechecks_under_strict_tsc(tmp_path: Path, lazy: bool) -> N
     )
 
     _run_tsc([palette_path, sprites_path, manifest_path, consumer], cwd=tmp_path)
+
+
+@pytest.mark.skipif(_TSC_BIN is None, reason="tsc binary not installed on PATH")
+def test_ui_svelte_ts_bridge_typechecks_under_strict_tsc(tmp_path: Path) -> None:
+    style = _style()
+    spec = AssetSpec(
+        id="hud_panel",
+        style_id="ts-check",
+        width=24,
+        height=24,
+        perspective="top-down",
+        states=("default", "hover"),
+        frames=1,
+        fps=1,
+    )
+
+    def render(a: Asset) -> None:
+        a.rect(0, 0, 24, 24, a.pal.CHASSIS)
+
+    bundle = export_asset_bundle(LoadedAsset(SPEC=spec, render=render), style)
+    dts_path = tmp_path / "manifest.d.ts"
+    dts_path.write_text(generate_svelte_manifest_dts([bundle.manifest]), encoding="utf-8")
+
+    ui_kit = generate_ui_svelte([bundle.manifest])
+    write_ui_svelte(ui_kit, tmp_path)
+    types_path = tmp_path / "ui-svelte" / "types.ts"
+    bridge_path = tmp_path / "ui-svelte" / "bridge.ts"
+
+    consumer = tmp_path / "ui-svelte" / "consumer.ts"
+    consumer.write_text(
+        "\n".join(
+            [
+                'import type { PixelForgeManifest, PixelPanelProps } from "./types";',
+                (
+                    "import { nineSliceClass, normalizeIntegerScale, resolveSpriteUrl } "
+                    'from "./bridge";'
+                ),
+                "",
+                (
+                    'const panel: PixelPanelProps<"hud_panel"> = '
+                    '{ assetId: "hud_panel", state: "hover" };'
+                ),
+                "export function checkBridge(manifest: PixelForgeManifest): string | null {",
+                "  const scale = normalizeIntegerScale(2.7);",
+                "  void scale;",
+                "  void nineSliceClass(panel.assetId, panel.state);",
+                '  return resolveSpriteUrl(manifest, "hud_panel", "default");',
+                "}",
+                "",
+            ]
+        ),
+        encoding="utf-8",
+    )
+
+    _run_tsc([dts_path, types_path, bridge_path, consumer], cwd=tmp_path)
