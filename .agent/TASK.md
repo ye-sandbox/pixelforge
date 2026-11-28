@@ -8,18 +8,20 @@
 
 ## Active Task
 
-### `[66.1]` HUD / UI Screen Composition & Visual Critic Loop (`*.ui.py` / `compose --hud`)
-Goal: Compose declarative full-screen HUD/modal previews anchored over a target viewport or compiled `*.scene.py` backdrop (`320x200`, etc.) with contact-sheet rendering and UI-aware `pixelforge critic` scoring (1x legibility, text contrast, pixel-grid alignment, HUD-to-gameplay ratio).
+### `[67.1]` Preview Studio UI Playground (`watch --serve`: 9-Slice Live Resizer & Bitmap Font Tester)
+Goal: Add an interactive UI Playground view in `src/pixelforge/export/studio.py` with a live 9-Slice Resizer (width/height sliders, state switcher, integer zoom) and live Bitmap Font Tester (PT-BR text input, proportional/tabular toggle, panel contrast background preview).
 
-- [ ] Define declarative `*.ui.py` screen/HUD composition contract and `compose --hud` viewport renderer (`320x200` / custom viewport or `*.scene.py` backdrop).
-- [ ] Generate HUD contact-sheet previews and wire UI-aware `pixelforge critic` scoring (1x legibility, text contrast, pixel-grid alignment, HUD-to-gameplay ratio).
-- [ ] Add hermetic unit + CLI tests and pass full DoD (`ruff`, `pyright`, `pytest`, `git diff --check`).
+- [ ] Add UI Playground tab/view to `src/pixelforge/export/studio.py` with live 9-Slice Resizer (width/height sliders, state switcher, integer zoom).
+- [ ] Add live Bitmap Font Tester (PT-BR text input, proportional/tabular toggle, panel contrast background preview) in Studio.
+- [ ] Add hermetic Studio UI Playground tests and pass full DoD (`ruff`, `pyright`, `pytest`, `git diff --check`).
 
 ---
 
 ## Completed Tasks Log
 
 _Archived under `v0.2.0` and `v0.3.0` in [`.agent/ARCHIVE.md`](ARCHIVE.md)._
+
+- `[66.1]` HUD / UI Screen Composition & Visual Critic Loop (`*.ui.py` / `compose --hud`) (`1e31ecf`)
 
 - `[65.1]` Pixel UI Design-System Exporter (`--ui-css`: `theme.generated.css`, 9-Slice Utilities & Cursors) (`ec17283`)
 - `[64.1]` Deterministic UI Quality Guards in `pixelforge check` (`33fc1a2`)
@@ -89,7 +91,6 @@ _All Track J items promoted or completed._
 _All Track K items promoted or completed._
 
 ### Track L — UI Guards, Design-System Export, HUD Critic & Runtime Bridge
-- `[67.1]` **Preview Studio UI Playground (`watch --serve`: 9-Slice Live Resizer & Bitmap Font Tester)** *(Depends on: `[59.1]`, `[62.1]`, `[65.1]`)* — Add an interactive UI Playground view in `src/pixelforge/export/studio.py` with a live 9-Slice Resizer (width/height sliders, state switcher, integer zoom) and live Bitmap Font Tester (PT-BR text input, proportional/tabular toggle, panel contrast background preview).
 - `[68.1]` **Thin Runtime UI Primitives Kit (`--ui-svelte` / Typed Svelte 5 & Canvas Bridge)** *(Depends on: `[56.1]`, `[62.1]`, `[65.1]`, `[66.1]`)* — Provide an optional zero-dependency Svelte 5 / TypeScript UI starter/adapter (`PixelViewport`, `PixelPanel`, `PixelButton`, `PixelText`, `PixelBar`, `PixelSlot`, `PixelModal`) bound strictly to `manifest.d.ts`, `theme.generated.css`, and/or `--indexed-ts` with `tsc --noEmit` CI validation.
 
 ### Track I — Exterior & Domain Authoring
