@@ -8,11 +8,11 @@
 
 ## Active Task
 
-### `[65.1]` Pixel UI Design-System Exporter (`--ui-css`: `theme.generated.css`, 9-Slice Utilities & Cursors)
-Goal: Emit CSS custom properties (`--pf-*`) from `StylePack` + `[data-pf-variant="..."]` overrides, integer-scaled `border-image` 9-slice classes with `:hover`/`:active`/`:disabled` + `content` padding, cursor hotspot classes, and crisp bitmap font CSS helpers across `render`, `watch`, and `pixelforge.toml`.
+### `[66.1]` HUD / UI Screen Composition & Visual Critic Loop (`*.ui.py` / `compose --hud`)
+Goal: Compose declarative full-screen HUD/modal previews anchored over a target viewport or compiled `*.scene.py` backdrop (`320x200`, etc.) with contact-sheet rendering and UI-aware `pixelforge critic` scoring (1x legibility, text contrast, pixel-grid alignment, HUD-to-gameplay ratio).
 
-- [ ] Implement `--ui-css` exporter emitting `theme.generated.css` (`--pf-*`, `[data-pf-variant="..."]`, 9-slice `border-image` utilities, cursor hotspot classes, and bitmap font CSS helpers).
-- [ ] Wire `--ui-css` across `pixelforge render`, `pixelforge watch`, and `pixelforge.toml` build profiles.
+- [ ] Define declarative `*.ui.py` screen/HUD composition contract and `compose --hud` viewport renderer (`320x200` / custom viewport or `*.scene.py` backdrop).
+- [ ] Generate HUD contact-sheet previews and wire UI-aware `pixelforge critic` scoring (1x legibility, text contrast, pixel-grid alignment, HUD-to-gameplay ratio).
 - [ ] Add hermetic unit + CLI tests and pass full DoD (`ruff`, `pyright`, `pytest`, `git diff --check`).
 
 ---
@@ -21,6 +21,7 @@ Goal: Emit CSS custom properties (`--pf-*`) from `StylePack` + `[data-pf-variant
 
 _Archived under `v0.2.0` and `v0.3.0` in [`.agent/ARCHIVE.md`](ARCHIVE.md)._
 
+- `[65.1]` Pixel UI Design-System Exporter (`--ui-css`: `theme.generated.css`, 9-Slice Utilities & Cursors) (`ec17283`)
 - `[64.1]` Deterministic UI Quality Guards in `pixelforge check` (`33fc1a2`)
 - `[63.1]` Cohesive UI Theme Kit Generator (`pixelforge new ui-kit`) & UI Styleguide Sheet (`1ba516e`)
 - `[62.1]` Production Bitmap Fonts: PT-BR/Latin-1, Proportional Metrics, Title Presets & Native Outline (`e2a87b8`)
@@ -88,7 +89,6 @@ _All Track J items promoted or completed._
 _All Track K items promoted or completed._
 
 ### Track L — UI Guards, Design-System Export, HUD Critic & Runtime Bridge
-- `[66.1]` **HUD / UI Screen Composition & Visual Critic Loop (`*.ui.py` / `compose --hud`)** *(Depends on: `[60.1]`, `[62.1]`, `[63.1]`, `[64.1]`)* — Compose declarative full-screen HUD/modal previews anchored over a target viewport or compiled `*.scene.py` backdrop (`320x200`, etc.) with contact-sheet rendering and UI-aware `pixelforge critic` scoring (1x legibility, text contrast, pixel-grid alignment, HUD-to-gameplay ratio).
 - `[67.1]` **Preview Studio UI Playground (`watch --serve`: 9-Slice Live Resizer & Bitmap Font Tester)** *(Depends on: `[59.1]`, `[62.1]`, `[65.1]`)* — Add an interactive UI Playground view in `src/pixelforge/export/studio.py` with a live 9-Slice Resizer (width/height sliders, state switcher, integer zoom) and live Bitmap Font Tester (PT-BR text input, proportional/tabular toggle, panel contrast background preview).
 - `[68.1]` **Thin Runtime UI Primitives Kit (`--ui-svelte` / Typed Svelte 5 & Canvas Bridge)** *(Depends on: `[56.1]`, `[62.1]`, `[65.1]`, `[66.1]`)* — Provide an optional zero-dependency Svelte 5 / TypeScript UI starter/adapter (`PixelViewport`, `PixelPanel`, `PixelButton`, `PixelText`, `PixelBar`, `PixelSlot`, `PixelModal`) bound strictly to `manifest.d.ts`, `theme.generated.css`, and/or `--indexed-ts` with `tsc --noEmit` CI validation.
 
