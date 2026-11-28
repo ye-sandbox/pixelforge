@@ -158,3 +158,21 @@ def test_cozy_32_preset_ramps_and_selective_outline() -> None:
     surf = bundle.rendered_frames[0].surface
     assert surf.get(3, 8) == 0
     assert surf.get(12, 8) == 1
+
+
+@pytest.mark.parametrize("asset_id", ("cozy_room_iso", "cozy_hut_iso", "cozy_train_iso"))
+def test_cozy_32_pilot_showcase_assets_export_and_isolate_emissive(asset_id: str) -> None:
+    """Verify Track M `cozy-32` pilot showcase assets export with binary alpha."""
+    styles = load_all_styles(ROOT_DIR / "styles")
+    style = styles["cozy-32"]
+    asset_path = ROOT_DIR / "assets" / "showcase" / f"{asset_id}.asset.py"
+    loaded = load_asset_module(asset_path)
+    assert loaded.SPEC.style_id == "cozy-32"
+
+    bundle = export_asset_bundle(loaded, style, ExportBundleOptions(emissive=True))
+    assert bundle.manifest.id == asset_id
+    for rendered in bundle.rendered_frames:
+        rgba = surface_to_rgba(rendered.surface, style)
+        alpha = rgba[:, :, 3]
+        assert set(np.unique(alpha).tolist()).issubset({0, 255})
+        assert bool(np.any(alpha == 255))
