@@ -6,6 +6,8 @@ import json
 import socket
 import socketserver
 import threading
+from collections.abc import Sequence
+from pathlib import Path
 from typing import cast
 
 import numpy as np
@@ -19,14 +21,20 @@ from pixelforge.core.font import (
 )
 from pixelforge.core.types import AssetSpec, NineSliceMargins, PaletteColor, StylePack
 from pixelforge.export.bundle import ExportBundleOptions, LoadedAsset, export_asset_bundle
+from pixelforge.export.candidate_sheet import CandidateMetrics
 from pixelforge.export.png import decode_png_to_rgba
 from pixelforge.export.scene import LoadedScene, SceneMountSpec, SceneSpec, export_scene_bundle
 from pixelforge.export.studio import (
+    CandidateBundleEntry,
+    StudioPromoteConflictError,
+    StudioPromoteValidationError,
     StudioState,
     build_studio_html,
+    dispatch_studio_post_request,
     dispatch_studio_request,
     make_studio_handler,
 )
+from pixelforge.guard.critic import CriticCriteria, CriticVerdict
 
 
 def _sample_style() -> StylePack:
@@ -352,3 +360,210 @@ def test_studio_ui_playground_catalog_and_html() -> None:
     fc, _, font_png = dispatch_studio_request(state, "/api/sprite/hud_font_4x6")
     assert fc == 200
     assert decode_png_to_rgba(font_png).shape == (fh, fw, 4)
+
+
+def test_studio_candidates_view_sprite_and_promote_endpoint(tmp_path: Path) -> None:
+    """Verify Studio candidate catalog, PNG route, HTML Candidates tab, and POST promote."""
+    style = _sample_style()
+    cand_spec = AssetSpec(
+        id="sword_v1",
+        style_id=style.id,
+        perspective="front-2.5d",
+        width=8,
+        height=8,
+        states=("idle",),
+        frames=2,
+        fps=4,
+    )
+
+    def _render_cand(a: Asset) -> None:
+        p = a.pal
+        with a.layer("blade", outline=p.INK):
+            a.rect(3, 1, 2, 6, p.WALL if a.frame == 0 else p.LED)
+
+    loaded_cand = LoadedAsset(SPEC=cand_spec, render=_render_cand)
+    bundle = export_asset_bundle(loaded_cand, style, ExportBundleOptions(emissive=True))
+    verdict = CriticVerdict(
+        asset_id="sword_v1",
+        score=94,
+        passed=True,
+        criteria=CriticCriteria(
+            silhouette_1x=20,
+            lighting_consistency=18,
+            cluster_cleanliness=20,
+            state_frame_legibility=18,
+            anchors_and_palette=18,
+        ),
+        summary="Clean candidate",
+        model="deterministic-craft-v1",
+        threshold=70,
+    )
+    metrics = CandidateMetrics(
+        index=1,
+        variant_name="v1",
+        id="sword_v1",
+        style_id=style.id,
+        width=8,
+        height=8,
+        score=94,
+        passed=True,
+        coverage_pct=25.0,
+        color_count=2,
+        orphan_pixels=0,
+        craft_rules=(),
+        error_count=0,
+        warning_count=0,
+    )
+    cand_entry = CandidateBundleEntry(
+        group="sword",
+        variant_name="v1",
+        source_path=tmp_path / "assets" / "_candidates" / "sword" / "v1.asset.py",
+        bundle=bundle,
+        verdict=verdict,
+        metrics=metrics,
+    )
+
+    state = StudioState()
+    state.sync({style.id: style}, {}, candidates={cand_entry.key: cand_entry})
+    assert state.status_payload()["candidateCount"] == 1
+
+    catalog = state.catalog_payload()
+    cands = cast(list[dict[str, object]], catalog["candidates"])
+    assert len(cands) == 1
+    assert cands[0]["key"] == "sword/v1"
+    assert cands[0]["score"] == 94
+
+    sc, ctype, png_bytes = dispatch_studio_request(
+        state, "/api/candidate-sprite/sword/v1.png?state=idle&frame=1"
+    )
+    assert sc == 200
+    assert ctype == "image/png"
+    assert decode_png_to_rgba(png_bytes).shape == (8, 8, 4)
+    assert dispatch_studio_request(state, "/api/candidate-sprite/sword/missing")[0] == 404
+
+    html = build_studio_html()
+    assert "http://" not in html and "https://" not in html
+    for marker in (
+        'id="mode-candidates"',
+        'id="candidates-view"',
+        "/api/candidate-sprite/",
+        "/api/candidates/promote",
+        "Promote Selected",
+    ):
+        assert marker in html
+
+    # Missing handler returns 503
+    promote_payload = json.dumps(
+        {"group": "sword", "selections": [{"candidate": "v1", "finalId": "sword"}]}
+    ).encode()
+    unavail_code, _, _ = dispatch_studio_post_request(
+        state,
+        "/api/candidates/promote",
+        promote_payload,
+    )
+    assert unavail_code == 503
+
+    # Wired handler returns 200 and handles conflict / validation errors
+    def _promote(
+        group: str,
+        selections: Sequence[tuple[str, str]],
+        dest: str | None,
+        keep: bool,
+        force: bool,
+    ) -> dict[str, object]:
+        if dest == "conflict":
+            raise StudioPromoteConflictError("already exists")
+        if dest == "bad":
+            raise StudioPromoteValidationError("check failed", violations=[{"rule": "raw-hex"}])
+        return {
+            "ok": True,
+            "group": group,
+            "selections": [list(s) for s in selections],
+            "keep": keep,
+            "force": force,
+        }
+
+    state.promote_handler = _promote
+    ok_code, _, ok_body = dispatch_studio_post_request(
+        state,
+        "/api/candidates/promote",
+        json.dumps(
+            {
+                "group": "sword",
+                "selections": [{"candidate": "v1", "finalId": "iron_sword"}],
+                "dest": "weapons",
+                "keep": True,
+                "force": False,
+            }
+        ).encode(),
+    )
+    assert ok_code == 200
+    assert json.loads(ok_body.decode("utf-8"))["ok"] is True
+
+    conflict_code, _, _ = dispatch_studio_post_request(
+        state,
+        "/api/candidates/promote",
+        json.dumps(
+            {
+                "group": "sword",
+                "selections": [{"candidate": "v1", "finalId": "iron_sword"}],
+                "dest": "conflict",
+            }
+        ).encode(),
+    )
+    assert conflict_code == 409
+
+    val_code, _, val_body = dispatch_studio_post_request(
+        state,
+        "/api/candidates/promote",
+        json.dumps(
+            {
+                "group": "sword",
+                "selections": [{"candidate": "v1", "finalId": "iron_sword"}],
+                "dest": "bad",
+            }
+        ).encode(),
+    )
+    assert val_code == 422
+    assert json.loads(val_body.decode("utf-8"))["violations"] == [{"rule": "raw-hex"}]
+
+    # Exercise AF_UNIX POST round-trip
+    handler_cls = make_studio_handler(state)
+    dummy_server = socketserver.BaseServer(("127.0.0.1", 0), handler_cls)
+    client_sock, server_sock = socket.socketpair(socket.AF_UNIX, socket.SOCK_STREAM)
+    client_sock.settimeout(5.0)
+    server_sock.settimeout(5.0)
+
+    def _serve_one() -> None:
+        try:
+            handler_cls(server_sock, ("127.0.0.1", 0), dummy_server)
+        finally:
+            server_sock.close()
+
+    thread = threading.Thread(target=_serve_one, daemon=True)
+    thread.start()
+    try:
+        payload_bytes = json.dumps(
+            {"group": "sword", "selections": [{"candidate": "v1", "finalId": "iron_sword"}]}
+        ).encode("utf-8")
+        req = (
+            f"POST /api/candidates/promote HTTP/1.1\r\n"
+            f"Host: localhost\r\n"
+            f"Content-Type: application/json\r\n"
+            f"Content-Length: {len(payload_bytes)}\r\n"
+            f"Connection: close\r\n\r\n"
+        ).encode("ascii") + payload_bytes
+        client_sock.sendall(req)
+        client_sock.shutdown(socket.SHUT_WR)
+        chunks: list[bytes] = []
+        while True:
+            data = client_sock.recv(4096)
+            if not data:
+                break
+            chunks.append(data)
+    finally:
+        client_sock.close()
+        thread.join(timeout=2.0)
+    head, _, post_resp = b"".join(chunks).partition(b"\r\n\r\n")
+    assert b"200 OK" in head
+    assert json.loads(post_resp.decode("utf-8"))["ok"] is True

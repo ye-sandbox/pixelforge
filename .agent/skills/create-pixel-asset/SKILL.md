@@ -241,7 +241,33 @@ def render(a: Asset) -> None:
 
 ---
 
-## 6. `blind-critic` Handoff Triggers & Protocol
+## 6. Optional Diverge -> Compare -> Elect Candidate Workflow
+
+When exploring multiple visual directions for an item, prop, or character before committing to production `assets/`:
+
+1. **Diverge in Isolation (`assets/_candidates/<group>/`):**
+   ```bash
+   uv run pixelforge candidate new <group> --count 3 --kind iso-prop --style <style_id>
+   ```
+   Author distinct silhouette/material variations in `assets/_candidates/<group>/v1.asset.py..vN.asset.py`. Drafts inside `_candidates/` receive full AST + runtime + craft checks during candidate scoring, while remaining excluded from production `render`, `check`, `manifest.json`, `manifest.d.ts`, and `--indexed-ts` so they never collide on `duplicate-id`.
+2. **Compare Visually & Score:**
+   ```bash
+   uv run pixelforge candidate sheet <group> [--animate] [--strict-craft]
+   ```
+   Generates `.pixelforge/sheets/<group>.candidates.contact.png` (numbered `[1]..[N]` cards with `1×` dark/light checkerboards, zoomed panels, multi-state/frame strips, `score_asset_deterministic` `0–100`, coverage, color count, and craft lint tags) or inspect interactively in Preview Studio (`pixelforge watch --serve` -> **Candidates** tab).
+3. **Elect One or Multiple Winners:**
+   ```bash
+   # Single winner -> assets/<group>.asset.py (or --as <final_id>)
+   uv run pixelforge candidate promote <group> v2 --dest props
+
+   # Multiple winners -> assets/<dest>/<final_id>.asset.py
+   uv run pixelforge candidate promote <group> v1=iron_sword v3=flame_sword --dest weapons
+   ```
+   Promotion safely rewrites `SPEC.id`, runs `pixelforge check` on promoted outputs, and cleans up `assets/_candidates/<group>/` unless `--keep` is passed.
+
+---
+
+## 7. `blind-critic` Handoff Triggers & Protocol
 
 Delegate an unbiased visual review using [../blind-critic/SKILL.md](../blind-critic/SKILL.md) whenever ANY of these triggers fire:
 
@@ -256,16 +282,17 @@ Delegate an unbiased visual review using [../blind-critic/SKILL.md](../blind-cri
 
 ---
 
-## 7. CLI & Repository Validation Gates
+## 8. CLI & Repository Validation Gates
 
 1. `uv run pixelforge check [asset_id] [--strict-craft]` — Exits `0` (AST + runtime + craft lints).
 2. `uv run pixelforge render <asset_id> --sheet --animate --emissive` — Generates `.contact.png` + `.gif`.
-3. `uv run pixelforge critic <asset_id>` — Optional automated 5-axis multimodal LLM scoring.
-4. `uv run ruff check . && uv run ruff format --check . && uv run pyright && uv run pytest` — Must exit `0`.
+3. `uv run pixelforge candidate {new,list,sheet,promote}` — Diverge, score, compare, and promote `_candidates/` drafts.
+4. `uv run pixelforge critic <asset_id>` — Optional automated 5-axis multimodal LLM scoring.
+5. `uv run ruff check . && uv run ruff format --check . && uv run pyright && uv run pytest` — Must exit `0`.
 
 ---
 
-## 8. Completion Checklist
+## 9. Completion Checklist
 
 - [ ] `pixelforge inspect style` / `prefabs` consulted before authoring
 - [ ] Phase 1 blockout `.contact.png` verified at `1×` before Phase 2 detail

@@ -130,6 +130,12 @@ uv run pixelforge probe <asset_id> [--region x,y,w,h] [--state <name>] [--frame 
 # Scaffold zero-reference typed assets, scenes, or styles (with automatic palette stub sync)
 uv run pixelforge new {asset|scene|style} <name> [--kind iso-prop|front-prop|character|tile-blob47|9slice|font] [--parent <asset_id>] [--from-preset <preset_id>] [--style <id>] [--out PATH] [--force] [--format llm|json|human] [--root .]
 
+# Diverge, score, compare, and promote multi-variant asset candidates under assets/_candidates/
+uv run pixelforge candidate new <group> [--count 3] [--kind iso-prop|front-prop|character|tile-blob47|9slice|font] [--style <id>] [--out PATH] [--force] [--format llm|json|human] [--root .]
+uv run pixelforge candidate list [group] [--format llm|json|human] [--root .]
+uv run pixelforge candidate sheet <group> [--animate] [--strict-craft] [--scale N] [--variant <name>] [--columns N] [--format llm|json|human] [--root .]
+uv run pixelforge candidate promote <group> <selection...> [--dest <subdir>] [--as <final_id>] [--keep] [--force] [--format llm|json|human] [--root .]
+
 # Validate toolchain (uv/ruff/pyright), palette stubs, duplicate IDs, git scratch hygiene, and critic config
 uv run pixelforge doctor [--format llm|json|human] [--json] [--human] [--root .]
 uv run pixelforge mcp [--root .]

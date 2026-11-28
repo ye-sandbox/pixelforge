@@ -4,12 +4,15 @@ from __future__ import annotations
 
 import json
 import threading
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
 from typing import Final, cast
 from urllib.parse import parse_qs, unquote, urlparse
+
+from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from pixelforge.core.types import AssetSpec, PerspectiveMode, StylePack
 from pixelforge.export.bundle import (
@@ -18,6 +21,7 @@ from pixelforge.export.bundle import (
     LoadedAsset,
     build_spritesheet_surface,
 )
+from pixelforge.export.candidate_sheet import CandidateMetrics
 from pixelforge.export.png import surface_to_png
 from pixelforge.export.scene import (
     LoadedScene,
@@ -25,9 +29,62 @@ from pixelforge.export.scene import (
     SceneCompositionError,
     compose_scene_results,
 )
+from pixelforge.guard.critic import CriticVerdict
 
 _DEFAULT_HOST: Final[str] = "127.0.0.1"
 _DEFAULT_PORT: Final[int] = 4173
+_MAX_POST_BODY_BYTES: Final[int] = 131_072
+
+PromoteHandler = Callable[
+    [str, Sequence[tuple[str, str]], str | None, bool, bool],
+    dict[str, object],
+]
+
+
+@dataclass(frozen=True)
+class CandidateBundleEntry:
+    """In-memory compiled candidate asset and offline craft score for Preview Studio."""
+
+    group: str
+    variant_name: str
+    source_path: Path
+    bundle: ExportBundleResult
+    verdict: CriticVerdict
+    metrics: CandidateMetrics
+
+    @property
+    def key(self) -> str:
+        """Return unique `<group>/<variant_name>` lookup key."""
+        return f"{self.group}/{self.variant_name}"
+
+
+class _PromoteSelectionPayload(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    candidate: str = Field(min_length=1)
+    finalId: str = Field(min_length=1)
+
+
+class _PromoteRequestPayload(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    group: str = Field(min_length=1)
+    selections: list[_PromoteSelectionPayload] = Field(min_length=1)
+    dest: str | None = None
+    keep: bool = False
+    force: bool = False
+
+
+class StudioPromoteConflictError(FileExistsError):
+    """Raised when a Studio promotion conflicts with an existing production asset."""
+
+
+class StudioPromoteValidationError(ValueError):
+    """Raised when a Studio promotion fails guard checks or input validation."""
+
+    def __init__(self, message: str, violations: Sequence[Mapping[str, object]] = ()) -> None:
+        super().__init__(message)
+        self.violations = [dict(v) for v in violations]
 
 
 def _manifest_to_asset_spec(manifest: ExportedAssetManifestEntry) -> AssetSpec:
@@ -111,7 +168,7 @@ def _resolve_variant_name(style: StylePack, requested: str | None) -> str | None
 
 @dataclass
 class StudioState:
-    """Thread-safe in-memory snapshot of compiled assets, styles, and scene mounts."""
+    """Thread-safe in-memory snapshot of compiled assets, styles, scenes, and candidates."""
 
     _lock: threading.RLock = field(default_factory=threading.RLock, init=False, repr=False)
     revision: int = 0
@@ -121,8 +178,17 @@ class StudioState:
     scene_placements: dict[str, dict[tuple[str, int], tuple[MountedPropPlacement, ...]]] = field(
         default_factory=dict[str, dict[tuple[str, int], tuple[MountedPropPlacement, ...]]]
     )
+    candidates: dict[str, CandidateBundleEntry] = field(
+        default_factory=dict[str, CandidateBundleEntry]
+    )
+    promote_handler: PromoteHandler | None = field(default=None, repr=False)
     last_error: str | None = None
     _png_cache: dict[tuple[str, str, int | None, str | None, bool, bool], bytes] = field(
+        default_factory=dict[tuple[str, str, int | None, str | None, bool, bool], bytes],
+        init=False,
+        repr=False,
+    )
+    _candidate_png_cache: dict[tuple[str, str, int | None, str | None, bool, bool], bytes] = field(
         default_factory=dict[tuple[str, str, int | None, str | None, bool, bool], bytes],
         init=False,
         repr=False,
@@ -135,9 +201,10 @@ class StudioState:
         *,
         scenes: Mapping[str, LoadedScene] | None = None,
         assets_by_id: Mapping[str, LoadedAsset] | None = None,
+        candidates: Mapping[str, CandidateBundleEntry] | None = None,
         last_error: str | None = None,
     ) -> int:
-        """Atomically replace compiled bundles/styles/scenes and bump studio revision."""
+        """Atomically replace compiled bundles/styles/scenes/candidates and bump studio revision."""
         scene_map = (
             {sid: s for sid, s in scenes.items() if sid in bundles} if scenes is not None else {}
         )
@@ -151,8 +218,29 @@ class StudioState:
             self.bundles = dict(bundles)
             self.scenes = scene_map
             self.scene_placements = placements
+            if candidates is not None:
+                self.candidates = dict(candidates)
+                self._candidate_png_cache.clear()
             self.last_error = last_error
             self._png_cache.clear()
+            self.revision += 1
+            return self.revision
+
+    def sync_candidates(
+        self,
+        candidates: Mapping[str, CandidateBundleEntry],
+        *,
+        styles: Mapping[str, StylePack] | None = None,
+        last_error: str | None = None,
+    ) -> int:
+        """Atomically replace compiled candidate entries and bump studio revision."""
+        with self._lock:
+            if styles is not None:
+                self.styles = dict(styles)
+            self.candidates = dict(candidates)
+            self._candidate_png_cache.clear()
+            if last_error is not None:
+                self.last_error = last_error
             self.revision += 1
             return self.revision
 
@@ -170,6 +258,7 @@ class StudioState:
                 "revision": self.revision,
                 "assetCount": len(self.bundles),
                 "sceneCount": len(self.scenes),
+                "candidateCount": len(self.candidates),
                 "styleCount": len(self.styles),
                 "lastError": self.last_error,
             }
@@ -234,12 +323,127 @@ class StudioState:
                     }
                 assets_doc.append(entry_doc)
 
+            candidates_doc: list[dict[str, object]] = []
+            for entry in sorted(
+                self.candidates.values(), key=lambda c: (c.group, c.metrics.index, c.variant_name)
+            ):
+                manifest = entry.bundle.manifest
+                style = self.styles.get(manifest.styleId)
+                variant_list = (
+                    ["default", *sorted(style.variants)] if style is not None else ["default"]
+                )
+                has_emissive = bool(style and any("emissive" in c.flags for c in style.palette))
+                m = entry.metrics
+                candidates_doc.append(
+                    {
+                        "key": entry.key,
+                        "group": entry.group,
+                        "variantName": entry.variant_name,
+                        "index": m.index,
+                        "id": m.id,
+                        "styleId": m.style_id,
+                        "perspective": manifest.perspective,
+                        "width": m.width,
+                        "height": m.height,
+                        "states": list(manifest.states),
+                        "frames": manifest.frames,
+                        "fps": manifest.fps,
+                        "variants": variant_list,
+                        "hasEmissive": has_emissive,
+                        "score": m.score,
+                        "passed": m.passed,
+                        "criteria": (
+                            entry.verdict.criteria.model_dump(mode="json")
+                            if entry.verdict.criteria is not None
+                            else None
+                        ),
+                        "coveragePct": m.coverage_pct,
+                        "colorCount": m.color_count,
+                        "orphanPixels": m.orphan_pixels,
+                        "craftRules": list(m.craft_rules),
+                        "errors": m.error_count,
+                        "warnings": m.warning_count,
+                        "summary": entry.verdict.summary,
+                    }
+                )
+
             return {
                 "revision": self.revision,
                 "lastError": self.last_error,
                 "styles": styles_doc,
                 "assets": assets_doc,
+                "candidates": candidates_doc,
             }
+
+    def _render_bundle_png(
+        self,
+        cache: dict[tuple[str, str, int | None, str | None, bool, bool], bytes],
+        cache_id: str,
+        bundle: ExportBundleResult,
+        *,
+        state: str | None = None,
+        frame: int | None = None,
+        sheet: bool = False,
+        variant: str | None = None,
+        emissive_only: bool = False,
+    ) -> bytes:
+        style = self.styles.get(bundle.manifest.styleId)
+        if style is None:
+            msg = f"Missing style {bundle.manifest.styleId!r} for asset {cache_id!r}"
+            raise KeyError(msg)
+
+        resolved_variant = _resolve_variant_name(style, variant)
+        resolved_state = state if state is not None else bundle.manifest.states[0]
+        if resolved_state not in bundle.manifest.states:
+            msg = f"Unknown state {resolved_state!r} for asset {cache_id!r}"
+            raise ValueError(msg)
+
+        resolved_frame = None if sheet else (0 if frame is None else frame)
+        if resolved_frame is not None and (
+            resolved_frame < 0 or resolved_frame >= bundle.manifest.frames
+        ):
+            msg = f"Frame {resolved_frame} out of range [0..{bundle.manifest.frames - 1}]"
+            raise ValueError(msg)
+
+        cache_key = (
+            cache_id,
+            resolved_state,
+            resolved_frame,
+            resolved_variant,
+            emissive_only,
+            sheet,
+        )
+        cached = cache.get(cache_key)
+        if cached is not None:
+            return cached
+
+        if sheet:
+            spec = _manifest_to_asset_spec(bundle.manifest)
+            surface = build_spritesheet_surface(spec, bundle.rendered_frames)
+        else:
+            target_frame = 0 if resolved_frame is None else resolved_frame
+            match = next(
+                (
+                    rf
+                    for rf in bundle.rendered_frames
+                    if rf.state == resolved_state and rf.frame == target_frame
+                ),
+                None,
+            )
+            if match is None:
+                msg = f"Missing rendered frame ({resolved_state}, {target_frame}) for {cache_id!r}"
+                raise KeyError(msg)
+            surface = match.surface
+
+        png_bytes = surface_to_png(
+            surface,
+            style,
+            variant=resolved_variant,
+            scale=1,
+            emissive_only=emissive_only,
+        )
+        cache[cache_key] = png_bytes
+        return png_bytes
 
     def render_png(
         self,
@@ -257,66 +461,43 @@ class StudioState:
             if bundle is None:
                 msg = f"Unknown asset {asset_id!r}"
                 raise KeyError(msg)
-            style = self.styles.get(bundle.manifest.styleId)
-            if style is None:
-                msg = f"Missing style {bundle.manifest.styleId!r} for asset {asset_id!r}"
-                raise KeyError(msg)
-
-            resolved_variant = _resolve_variant_name(style, variant)
-            resolved_state = state if state is not None else bundle.manifest.states[0]
-            if resolved_state not in bundle.manifest.states:
-                msg = f"Unknown state {resolved_state!r} for asset {asset_id!r}"
-                raise ValueError(msg)
-
-            resolved_frame = None if sheet else (0 if frame is None else frame)
-            if resolved_frame is not None and (
-                resolved_frame < 0 or resolved_frame >= bundle.manifest.frames
-            ):
-                msg = f"Frame {resolved_frame} out of range [0..{bundle.manifest.frames - 1}]"
-                raise ValueError(msg)
-
-            cache_key = (
+            return self._render_bundle_png(
+                self._png_cache,
                 asset_id,
-                resolved_state,
-                resolved_frame,
-                resolved_variant,
-                emissive_only,
-                sheet,
-            )
-            cached = self._png_cache.get(cache_key)
-            if cached is not None:
-                return cached
-
-            if sheet:
-                spec = _manifest_to_asset_spec(bundle.manifest)
-                surface = build_spritesheet_surface(spec, bundle.rendered_frames)
-            else:
-                target_frame = 0 if resolved_frame is None else resolved_frame
-                match = next(
-                    (
-                        rf
-                        for rf in bundle.rendered_frames
-                        if rf.state == resolved_state and rf.frame == target_frame
-                    ),
-                    None,
-                )
-                if match is None:
-                    msg = (
-                        f"Missing rendered frame ({resolved_state}, {target_frame}) "
-                        f"for {asset_id!r}"
-                    )
-                    raise KeyError(msg)
-                surface = match.surface
-
-            png_bytes = surface_to_png(
-                surface,
-                style,
-                variant=resolved_variant,
-                scale=1,
+                bundle,
+                state=state,
+                frame=frame,
+                sheet=sheet,
+                variant=variant,
                 emissive_only=emissive_only,
             )
-            self._png_cache[cache_key] = png_bytes
-            return png_bytes
+
+    def render_candidate_png(
+        self,
+        candidate_key: str,
+        *,
+        state: str | None = None,
+        frame: int | None = None,
+        sheet: bool = False,
+        variant: str | None = None,
+        emissive_only: bool = False,
+    ) -> bytes:
+        """Render and cache a candidate frame or spritesheet PNG for `<group>/<variant>`."""
+        with self._lock:
+            entry = self.candidates.get(candidate_key)
+            if entry is None:
+                msg = f"Unknown candidate {candidate_key!r}"
+                raise KeyError(msg)
+            return self._render_bundle_png(
+                self._candidate_png_cache,
+                candidate_key,
+                entry.bundle,
+                state=state,
+                frame=frame,
+                sheet=sheet,
+                variant=variant,
+                emissive_only=emissive_only,
+            )
 
 
 def _parse_bool_param(query: Mapping[str, list[str]], key: str) -> bool:
@@ -327,6 +508,25 @@ def _parse_bool_param(query: Mapping[str, list[str]], key: str) -> bool:
 def _json_response(status: int, payload: dict[str, object]) -> tuple[int, str, bytes]:
     body = json.dumps(payload, separators=(",", ":")).encode("utf-8")
     return (status, "application/json; charset=utf-8", body)
+
+
+def _parse_sprite_query(
+    query: Mapping[str, list[str]],
+) -> tuple[str | None, str | None, bool, bool, int | None]:
+    req_state = query.get("state", [None])[0]
+    variant = query.get("variant", [None])[0]
+    sheet = _parse_bool_param(query, "sheet")
+    emissive = _parse_bool_param(query, "emissive")
+    frame: int | None = None
+    if "frame" in query and query["frame"][0] != "":
+        frame = int(query["frame"][0])
+    return (req_state, variant, sheet, emissive, frame)
+
+
+def _is_safe_path_segment(segment: str) -> bool:
+    return (
+        bool(segment) and "/" not in segment and "\\" not in segment and segment not in {".", ".."}
+    )
 
 
 def dispatch_studio_request(state: StudioState, target: str) -> tuple[int, str, bytes]:
@@ -348,20 +548,13 @@ def dispatch_studio_request(state: StudioState, target: str) -> tuple[int, str, 
         raw_id = unquote(path[len("/api/sprite/") :]).strip("/")
         if raw_id.endswith(".png"):
             raw_id = raw_id[:-4]
-        if not raw_id or "/" in raw_id:
+        if not _is_safe_path_segment(raw_id):
             return _json_response(HTTPStatus.NOT_FOUND, {"error": "invalid_sprite_path"})
 
-        req_state = query.get("state", [None])[0]
-        variant = query.get("variant", [None])[0]
-        sheet = _parse_bool_param(query, "sheet")
-        emissive = _parse_bool_param(query, "emissive")
-
-        frame: int | None = None
-        if "frame" in query and query["frame"][0] != "":
-            try:
-                frame = int(query["frame"][0])
-            except ValueError:
-                return _json_response(HTTPStatus.BAD_REQUEST, {"error": "invalid_frame"})
+        try:
+            req_state, variant, sheet, emissive, frame = _parse_sprite_query(query)
+        except ValueError:
+            return _json_response(HTTPStatus.BAD_REQUEST, {"error": "invalid_frame"})
 
         try:
             png_bytes = state.render_png(
@@ -379,21 +572,124 @@ def dispatch_studio_request(state: StudioState, target: str) -> tuple[int, str, 
 
         return (HTTPStatus.OK, "image/png", png_bytes)
 
+    if path.startswith("/api/candidate-sprite/"):
+        raw_tail = unquote(path[len("/api/candidate-sprite/") :]).strip("/")
+        parts = raw_tail.split("/")
+        if len(parts) != 2:
+            return _json_response(HTTPStatus.NOT_FOUND, {"error": "invalid_candidate_sprite_path"})
+        group_seg, var_seg = parts[0], parts[1].removesuffix(".png")
+        if not (_is_safe_path_segment(group_seg) and _is_safe_path_segment(var_seg)):
+            return _json_response(HTTPStatus.NOT_FOUND, {"error": "invalid_candidate_sprite_path"})
+
+        try:
+            req_state, variant, sheet, emissive, frame = _parse_sprite_query(query)
+        except ValueError:
+            return _json_response(HTTPStatus.BAD_REQUEST, {"error": "invalid_frame"})
+
+        try:
+            png_bytes = state.render_candidate_png(
+                f"{group_seg}/{var_seg}",
+                state=req_state,
+                frame=frame,
+                sheet=sheet,
+                variant=variant,
+                emissive_only=emissive,
+            )
+        except KeyError as exc:
+            return _json_response(HTTPStatus.NOT_FOUND, {"error": str(exc)})
+        except ValueError as exc:
+            return _json_response(HTTPStatus.BAD_REQUEST, {"error": str(exc)})
+
+        return (HTTPStatus.OK, "image/png", png_bytes)
+
     return _json_response(HTTPStatus.NOT_FOUND, {"error": "not_found", "path": path})
+
+
+def dispatch_studio_post_request(
+    state: StudioState,
+    target: str,
+    body: bytes,
+) -> tuple[int, str, bytes]:
+    """Route a Preview Studio HTTP POST path without socket dependencies."""
+    path = urlparse(target).path or "/"
+    if path != "/api/candidates/promote":
+        return _json_response(HTTPStatus.NOT_FOUND, {"error": "not_found", "path": path})
+
+    if state.promote_handler is None:
+        return _json_response(
+            HTTPStatus.SERVICE_UNAVAILABLE,
+            {"error": "promote_unavailable", "detail": "Candidate promotion handler not attached."},
+        )
+
+    try:
+        raw_obj: object = json.loads(body.decode("utf-8"))
+        payload = _PromoteRequestPayload.model_validate(raw_obj)
+    except (UnicodeDecodeError, json.JSONDecodeError, ValidationError) as exc:
+        return _json_response(HTTPStatus.BAD_REQUEST, {"error": f"invalid_payload: {exc}"})
+
+    selections = [(item.candidate.strip(), item.finalId.strip()) for item in payload.selections]
+    try:
+        result = state.promote_handler(
+            payload.group.strip(),
+            selections,
+            payload.dest.strip() if payload.dest else None,
+            payload.keep,
+            payload.force,
+        )
+    except StudioPromoteValidationError as exc:
+        return _json_response(
+            HTTPStatus.UNPROCESSABLE_ENTITY,
+            {"error": str(exc), "violations": exc.violations},
+        )
+    except StudioPromoteConflictError as exc:
+        return _json_response(HTTPStatus.CONFLICT, {"error": str(exc)})
+    except FileNotFoundError as exc:
+        return _json_response(HTTPStatus.NOT_FOUND, {"error": str(exc)})
+    except FileExistsError as exc:
+        return _json_response(HTTPStatus.CONFLICT, {"error": str(exc)})
+    except ValueError as exc:
+        return _json_response(HTTPStatus.BAD_REQUEST, {"error": str(exc)})
+
+    return _json_response(HTTPStatus.OK, result)
 
 
 def make_studio_handler(state: StudioState) -> type[BaseHTTPRequestHandler]:
     """Create a `BaseHTTPRequestHandler` subclass bound to a `StudioState` instance."""
 
     class _StudioHTTPHandler(BaseHTTPRequestHandler):
-        def do_GET(self) -> None:
-            status, content_type, body = dispatch_studio_request(state, self.path)
+        def _write_response(self, status: int, content_type: str, body: bytes) -> None:
             self.send_response(status)
             self.send_header("Content-Type", content_type)
             self.send_header("Content-Length", str(len(body)))
             self.send_header("Cache-Control", "no-store")
             self.end_headers()
             self.wfile.write(body)
+
+        def do_GET(self) -> None:
+            status, content_type, body = dispatch_studio_request(state, self.path)
+            self._write_response(status, content_type, body)
+
+        def do_POST(self) -> None:
+            raw_len = self.headers.get("Content-Length")
+            try:
+                content_len = int(raw_len) if raw_len is not None else 0
+            except ValueError:
+                status, ctype, err_body = _json_response(
+                    HTTPStatus.BAD_REQUEST, {"error": "invalid_content_length"}
+                )
+                self._write_response(status, ctype, err_body)
+                return
+
+            if content_len < 0 or content_len > _MAX_POST_BODY_BYTES:
+                status, ctype, err_body = _json_response(
+                    HTTPStatus.BAD_REQUEST, {"error": "invalid_body_size"}
+                )
+                self._write_response(status, ctype, err_body)
+                return
+
+            req_body = self.rfile.read(content_len) if content_len > 0 else b""
+            status, content_type, body = dispatch_studio_post_request(state, self.path, req_body)
+            self._write_response(status, content_type, body)
 
         def log_message(self, format: str, *args: object) -> None:
             _ = (format, args)
@@ -661,6 +957,71 @@ _STUDIO_HTML: Final[str] = """<!doctype html>
     border-radius: 6px; padding: 6px 8px; font: inherit; font-size: 12px;
   }
   .ui-meta-note { font-size: 11px; color: var(--muted); }
+  .candidates-view {
+    flex: 1; overflow: auto; padding: 16px; display: none; flex-direction: column; gap: 12px;
+  }
+  .candidates-view.active { display: flex; }
+  .cand-bar {
+    display: flex; flex-wrap: wrap; align-items: center; gap: 10px;
+    padding: 10px 12px; background: var(--panel); border: 1px solid var(--border);
+    border-radius: 8px;
+  }
+  .cand-bar label {
+    display: inline-flex; align-items: center; gap: 5px; color: var(--muted); font-size: 12px;
+  }
+  .cand-bar input[type="text"], .cand-final-id {
+    background: var(--bg); color: var(--text); border: 1px solid var(--border);
+    border-radius: 6px; padding: 4px 8px; font: inherit; font-size: 12px;
+  }
+  .cand-grid {
+    display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+    gap: 14px; align-content: start;
+  }
+  .cand-card {
+    background: var(--panel); border: 1px solid var(--border); border-radius: 8px;
+    padding: 12px; display: flex; flex-direction: column; gap: 8px;
+  }
+  .cand-card.checked { border-color: var(--accent); background: rgba(88, 166, 255, 0.06); }
+  .cand-head {
+    display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  }
+  .cand-title {
+    display: inline-flex; align-items: center; gap: 6px; font-weight: 700; color: var(--text);
+    cursor: pointer;
+  }
+  .cand-score {
+    font-size: 11px; font-weight: 700; padding: 2px 7px; border-radius: 999px;
+    border: 1px solid var(--border); background: var(--panel-alt);
+  }
+  .cand-score.score-ok { color: var(--ok); border-color: rgba(63,185,80,0.4); }
+  .cand-score.score-warn { color: var(--warn); border-color: rgba(210,153,34,0.5); }
+  .cand-score.score-err { color: var(--err); border-color: rgba(248,81,73,0.5); }
+  .cand-stage {
+    min-height: 120px; border: 1px solid var(--border); border-radius: 6px;
+    padding: 12px; display: flex; align-items: center; justify-content: center; overflow: auto;
+  }
+  .cand-metrics { font-size: 11px; color: var(--muted); }
+  .cand-rules { display: flex; flex-wrap: wrap; gap: 4px; }
+  .cand-rule-pill {
+    font-size: 10px; padding: 1px 6px; border-radius: 4px;
+    background: rgba(210,153,34,0.16); color: var(--warn);
+    border: 1px solid rgba(210,153,34,0.35);
+  }
+  .cand-rule-pill.clean {
+    background: rgba(63,185,80,0.14); color: var(--ok);
+    border-color: rgba(63,185,80,0.35);
+  }
+  .cand-promote-row {
+    display: flex; align-items: center; gap: 6px; font-size: 11px; color: var(--muted);
+  }
+  .cand-final-id { flex: 1; min-width: 0; }
+  .cand-status { font-size: 12px; color: var(--muted); }
+  .cand-status.ok { color: var(--ok); }
+  .cand-status.err { color: var(--err); }
+  button.primary {
+    background: rgba(63, 185, 80, 0.18); border-color: rgba(63, 185, 80, 0.55); color: #ffffff;
+  }
+  button.primary:hover { border-color: var(--ok); }
 </style>
 </head>
 <body>
@@ -685,6 +1046,7 @@ _STUDIO_HTML: Final[str] = """<!doctype html>
         <button id="mode-frame" class="active" type="button">Frame</button>
         <button id="mode-sheet" type="button">Spritesheet</button>
         <button id="mode-ui" type="button">UI Playground</button>
+        <button id="mode-candidates" type="button">Candidates</button>
       </div>
       <div class="group" id="state-buttons"></div>
       <div class="group">
@@ -801,6 +1163,50 @@ Configurações &amp; Inventário (12/24)</textarea>
       </section>
     </div>
 
+    <div id="candidates-view" class="candidates-view">
+      <div class="cand-bar">
+        <label>Group
+          <select id="cand-group-select" aria-label="Candidate group"></select>
+        </label>
+        <label>State
+          <select id="cand-state-select" aria-label="Candidate state"></select>
+        </label>
+        <label>Zoom
+          <select id="cand-zoom-select" aria-label="Candidate zoom">
+            <option value="1">1x</option>
+            <option value="2">2x</option>
+            <option value="4" selected>4x</option>
+            <option value="8">8x</option>
+          </select>
+        </label>
+        <label>Background
+          <select id="cand-bg-select" aria-label="Candidate background">
+            <option value="checker-dark">Dark Checker</option>
+            <option value="checker-light">Light Checker</option>
+            <option value="solid-void">Void</option>
+          </select>
+        </label>
+        <div class="group" id="cand-anim-controls">
+          <button id="cand-play-btn" type="button">Pause</button>
+          <button id="cand-prev-btn" type="button">&lt;</button>
+          <span id="cand-frame-label">f0</span>
+          <button id="cand-next-btn" type="button">&gt;</button>
+        </div>
+      </div>
+
+      <div class="cand-bar">
+        <label>Dest subdir
+          <input id="cand-dest" type="text" placeholder="e.g. props (optional)" />
+        </label>
+        <label><input id="cand-keep" type="checkbox" /> Keep drafts</label>
+        <label><input id="cand-force" type="checkbox" /> Force overwrite</label>
+        <button id="cand-promote-btn" class="primary" type="button">Promote Selected</button>
+        <span id="cand-promote-status" class="cand-status"></span>
+      </div>
+
+      <div id="cand-grid" class="cand-grid"></div>
+    </div>
+
     <div class="status-bar">
       <span id="cursor-coords">px: (-, -)</span>
       <span id="stage-info">ready</span>
@@ -860,6 +1266,15 @@ Configurações &amp; Inventário (12/24)</textarea>
     glyphInkCache: new Map(),
     imgCache: new Map(),
     animTimer: null,
+    candGroup: null,
+    candState: null,
+    candZoom: 4,
+    candBg: "checker-dark",
+    candFrame: 0,
+    candPlaying: true,
+    candTimer: null,
+    candSelected: new Set(),
+    candFinalIds: new Map(),
   };
 
   const el = (id) => document.getElementById(id);
@@ -1096,8 +1511,13 @@ Configurações &amp; Inventário (12/24)</textarea>
     el("mode-frame").classList.toggle("active", ui.viewMode === "frame");
     el("mode-sheet").classList.toggle("active", ui.viewMode === "sheet");
     el("mode-ui").classList.toggle("active", ui.viewMode === "ui");
-    el("viewport").style.display = ui.viewMode === "ui" ? "none" : "flex";
+    const candCount = (ui.catalog && ui.catalog.candidates ? ui.catalog.candidates.length : 0);
+    el("mode-candidates").textContent = candCount ? `Candidates (${candCount})` : "Candidates";
+    el("mode-candidates").classList.toggle("active", ui.viewMode === "candidates");
+    const showViewport = ui.viewMode === "frame" || ui.viewMode === "sheet";
+    el("viewport").style.display = showViewport ? "flex" : "none";
     el("ui-playground").classList.toggle("active", ui.viewMode === "ui");
+    el("candidates-view").classList.toggle("active", ui.viewMode === "candidates");
 
     const stWrap = el("state-buttons");
     stWrap.innerHTML = "";
@@ -1280,6 +1700,7 @@ Configurações &amp; Inventário (12/24)</textarea>
     resetAnimLoop();
     drawStage();
     if (ui.viewMode === "ui") renderUiPlayground();
+    if (ui.viewMode === "candidates") renderCandidatesView();
   }
 
   function nineSliceAssets() {
@@ -1600,6 +2021,274 @@ Configurações &amp; Inventário (12/24)</textarea>
     info.textContent = `${asset.id} (${fontSpec.preset}) | ${modeLabel} | ${dimsTxt}${missTxt}`;
   }
 
+  function candidateGroups() {
+    if (!ui.catalog || !ui.catalog.candidates) return [];
+    const seen = [];
+    for (const c of ui.catalog.candidates) {
+      if (!seen.includes(c.group)) seen.push(c.group);
+    }
+    return seen;
+  }
+
+  function activeCandidates() {
+    if (!ui.catalog || !ui.catalog.candidates || !ui.candGroup) return [];
+    return ui.catalog.candidates.filter((c) => c.group === ui.candGroup);
+  }
+
+  function candidateSpriteUrl(cand, frameIdx) {
+    const rev = ui.catalog ? ui.catalog.revision : 0;
+    const st = (ui.candState && cand.states.includes(ui.candState)) ? ui.candState : cand.states[0];
+    const params = new URLSearchParams({
+      state: st,
+      frame: String(frameIdx % Math.max(1, cand.frames)),
+      variant: ui.variant || "default",
+      rev: String(rev),
+    });
+    const g = encodeURIComponent(cand.group);
+    const v = encodeURIComponent(cand.variantName);
+    return `/api/candidate-sprite/${g}/${v}?${params.toString()}`;
+  }
+
+  async function drawCandidateCanvases() {
+    const list = activeCandidates();
+    const maxFrames = Math.max(1, ...list.map((c) => c.frames));
+    el("cand-frame-label").textContent = `f${ui.candFrame % maxFrames}/${maxFrames}`;
+    const canvases = el("cand-grid").querySelectorAll("canvas[data-cand-key]");
+    for (const canvas of canvases) {
+      const key = canvas.getAttribute("data-cand-key");
+      const cand = list.find((c) => c.key === key);
+      if (!cand) continue;
+      const img = await loadImg(candidateSpriteUrl(cand, ui.candFrame));
+      if (!img) continue;
+      const z = ui.candZoom;
+      const w = img.width * z;
+      const h = img.height * z;
+      if (canvas.width !== w || canvas.height !== h) {
+        canvas.width = w;
+        canvas.height = h;
+      }
+      const cctx = canvas.getContext("2d");
+      cctx.clearRect(0, 0, w, h);
+      cctx.imageSmoothingEnabled = false;
+      cctx.drawImage(img, 0, 0, w, h);
+    }
+  }
+
+  function resetCandidateAnimLoop() {
+    if (ui.candTimer) clearInterval(ui.candTimer);
+    ui.candTimer = null;
+    if (ui.viewMode !== "candidates" || !ui.candPlaying) return;
+    const list = activeCandidates();
+    const maxFrames = Math.max(1, ...list.map((c) => c.frames));
+    if (maxFrames <= 1) return;
+    const fps = Math.max(1, ...list.map((c) => c.fps || 4));
+    const period = Math.max(50, Math.round(1000 / fps));
+    ui.candTimer = setInterval(() => {
+      ui.candFrame = (ui.candFrame + 1) % maxFrames;
+      drawCandidateCanvases();
+    }, period);
+  }
+
+  function renderCandidatesView() {
+    const groups = candidateGroups();
+    const groupSel = el("cand-group-select");
+    const stateSel = el("cand-state-select");
+    const grid = el("cand-grid");
+    groupSel.innerHTML = "";
+    stateSel.innerHTML = "";
+
+    if (!groups.length) {
+      const opt = document.createElement("option");
+      opt.textContent = "none";
+      groupSel.appendChild(opt);
+      grid.innerHTML = (
+        '<div class="ui-meta-note">No candidates under assets/_candidates/. ' +
+        'Run <code>pixelforge candidate new &lt;group&gt;</code>.</div>'
+      );
+      el("cand-promote-btn").disabled = true;
+      el("stage-info").textContent = "Candidates | none";
+      return;
+    }
+
+    if (!ui.candGroup || !groups.includes(ui.candGroup)) {
+      ui.candGroup = groups[0];
+      ui.candFrame = 0;
+    }
+    for (const g of groups) {
+      const opt = document.createElement("option");
+      opt.value = g;
+      opt.textContent = g;
+      groupSel.appendChild(opt);
+    }
+    groupSel.value = ui.candGroup;
+
+    const list = activeCandidates();
+    const states = [];
+    for (const c of list) {
+      for (const st of c.states) {
+        if (!states.includes(st)) states.push(st);
+      }
+    }
+    if (!ui.candState || !states.includes(ui.candState)) ui.candState = states[0] || "idle";
+    for (const st of states) {
+      const opt = document.createElement("option");
+      opt.value = st;
+      opt.textContent = st;
+      stateSel.appendChild(opt);
+    }
+    stateSel.value = ui.candState;
+
+    const maxFrames = Math.max(1, ...list.map((c) => c.frames));
+    el("cand-anim-controls").style.display = maxFrames > 1 ? "" : "none";
+    el("cand-play-btn").textContent = ui.candPlaying ? "Pause" : "Play";
+    el("cand-promote-btn").disabled = false;
+
+    grid.innerHTML = "";
+    for (const cand of list) {
+      const checked = ui.candSelected.has(cand.key);
+      if (!ui.candFinalIds.has(cand.key)) {
+        ui.candFinalIds.set(cand.key, cand.id);
+      }
+      const card = document.createElement("div");
+      card.className = "cand-card" + (checked ? " checked" : "");
+
+      const scoreCls = (cand.errors > 0 || cand.score < 70)
+        ? "score-err"
+        : (cand.score < 85 ? "score-warn" : "score-ok");
+
+      const head = document.createElement("div");
+      head.className = "cand-head";
+
+      const titleLabel = document.createElement("label");
+      titleLabel.className = "cand-title";
+      const cb = document.createElement("input");
+      cb.type = "checkbox";
+      cb.className = "cand-select";
+      cb.checked = checked;
+      cb.onchange = () => {
+        if (cb.checked) ui.candSelected.add(cand.key);
+        else ui.candSelected.delete(cand.key);
+        card.classList.toggle("checked", cb.checked);
+      };
+      const titleTxt = cand.variantName === cand.id
+        ? `[${cand.index}] ${cand.variantName}`
+        : `[${cand.index}] ${cand.variantName} (${cand.id})`;
+      const spanTitle = document.createElement("span");
+      spanTitle.textContent = titleTxt;
+      titleLabel.appendChild(cb);
+      titleLabel.appendChild(spanTitle);
+
+      const scoreBadge = document.createElement("span");
+      scoreBadge.className = `cand-score ${scoreCls}`;
+      scoreBadge.textContent = `${cand.score}/100`;
+      head.appendChild(titleLabel);
+      head.appendChild(scoreBadge);
+      card.appendChild(head);
+
+      const stageBox = document.createElement("div");
+      stageBox.className = `cand-stage ${ui.candBg}`;
+      const canvas = document.createElement("canvas");
+      canvas.setAttribute("data-cand-key", cand.key);
+      stageBox.appendChild(canvas);
+      card.appendChild(stageBox);
+
+      const metrics = document.createElement("div");
+      metrics.className = "cand-metrics";
+      metrics.textContent =
+        `${cand.width}x${cand.height} | cov ${cand.coveragePct}% | ` +
+        `${cand.colorCount} colors | ${cand.orphanPixels} orphans`;
+      card.appendChild(metrics);
+
+      const rules = document.createElement("div");
+      rules.className = "cand-rules";
+      if (!cand.craftRules.length) {
+        const pill = document.createElement("span");
+        pill.className = "cand-rule-pill clean";
+        pill.textContent = "craft-clean";
+        rules.appendChild(pill);
+      } else {
+        for (const r of cand.craftRules) {
+          const pill = document.createElement("span");
+          pill.className = "cand-rule-pill";
+          pill.textContent = r;
+          rules.appendChild(pill);
+        }
+      }
+      card.appendChild(rules);
+
+      const idRow = document.createElement("div");
+      idRow.className = "cand-promote-row";
+      const idLbl = document.createElement("span");
+      idLbl.textContent = "Final ID:";
+      const idInput = document.createElement("input");
+      idInput.type = "text";
+      idInput.className = "cand-final-id";
+      idInput.value = ui.candFinalIds.get(cand.key) || cand.id;
+      idInput.oninput = () => {
+        ui.candFinalIds.set(cand.key, idInput.value);
+      };
+      idRow.appendChild(idLbl);
+      idRow.appendChild(idInput);
+      card.appendChild(idRow);
+
+      grid.appendChild(card);
+    }
+
+    el("stage-info").textContent =
+      `Candidates: ${ui.candGroup} (${list.length} variants) @ ${ui.candZoom}x`;
+    drawCandidateCanvases();
+    resetCandidateAnimLoop();
+  }
+
+  async function promoteSelectedCandidates() {
+    const statusEl = el("cand-promote-status");
+    const list = activeCandidates();
+    const chosen = list.filter((c) => ui.candSelected.has(c.key));
+    if (!chosen.length) {
+      statusEl.className = "cand-status err";
+      statusEl.textContent = "Select at least one candidate to promote.";
+      return;
+    }
+    const selections = chosen.map((c) => {
+      const rawId = (ui.candFinalIds.get(c.key) || "").trim();
+      const fallback = chosen.length === 1 ? ui.candGroup : c.id;
+      return { candidate: c.variantName, finalId: rawId || fallback };
+    });
+    const body = {
+      group: ui.candGroup,
+      selections,
+      dest: el("cand-dest").value.trim() || null,
+      keep: Boolean(el("cand-keep").checked),
+      force: Boolean(el("cand-force").checked),
+    };
+    statusEl.className = "cand-status";
+    statusEl.textContent = "Promoting...";
+    try {
+      const res = await fetch("/api/candidates/promote", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        statusEl.className = "cand-status err";
+        statusEl.textContent = data.error || `HTTP ${res.status}`;
+        return;
+      }
+      for (const c of chosen) {
+        ui.candSelected.delete(c.key);
+        ui.candFinalIds.delete(c.key);
+      }
+      const names = (data.promoted || []).map((p) => p.final_id).join(", ");
+      statusEl.className = "cand-status ok";
+      statusEl.textContent = `Promoted: ${names}`;
+      await refreshCatalog();
+    } catch (err) {
+      statusEl.className = "cand-status err";
+      statusEl.textContent = String(err);
+    }
+  }
+
   function renderUiPlayground() {
     el("ui-font-prop").classList.toggle("active", ui.fontProportional);
     el("ui-font-tabular").classList.toggle("active", ui.fontTabular);
@@ -1619,8 +2308,10 @@ Configurações &amp; Inventário (12/24)</textarea>
     const pill = el("live-pill");
     pill.textContent = `rev ${ui.catalog.revision}`;
     pill.className = "pill " + (ui.catalog.lastError ? "err" : "live");
+    const candLen = (ui.catalog.candidates || []).length;
     el("header-meta").textContent =
-      `${ui.catalog.assets.length} targets | ${Object.keys(ui.catalog.styles).length} styles`;
+      `${ui.catalog.assets.length} targets | ${candLen} candidates | ` +
+      `${Object.keys(ui.catalog.styles).length} styles`;
 
     const banner = el("error-banner");
     if (ui.catalog.lastError) {
@@ -1645,6 +2336,7 @@ Configurações &amp; Inventário (12/24)</textarea>
     resetAnimLoop();
     drawStage();
     if (ui.viewMode === "ui") renderUiPlayground();
+    if (ui.viewMode === "candidates") renderCandidatesView();
   }
 
   async function pollStatus() {
@@ -1666,13 +2358,58 @@ Configurações &amp; Inventário (12/24)</textarea>
     renderSidebar();
   });
   el("mode-frame").onclick = () => {
-    ui.viewMode = "frame"; renderControls(); resetAnimLoop(); drawStage();
+    ui.viewMode = "frame"; renderControls(); resetAnimLoop(); resetCandidateAnimLoop(); drawStage();
   };
   el("mode-sheet").onclick = () => {
-    ui.viewMode = "sheet"; renderControls(); resetAnimLoop(); drawStage();
+    ui.viewMode = "sheet"; renderControls(); resetAnimLoop(); resetCandidateAnimLoop(); drawStage();
   };
   el("mode-ui").onclick = () => {
-    ui.viewMode = "ui"; renderControls(); resetAnimLoop(); renderUiPlayground();
+    ui.viewMode = "ui";
+    renderControls();
+    resetAnimLoop();
+    resetCandidateAnimLoop();
+    renderUiPlayground();
+  };
+  el("mode-candidates").onclick = () => {
+    ui.viewMode = "candidates"; renderControls(); resetAnimLoop(); renderCandidatesView();
+  };
+  el("cand-group-select").onchange = (e) => {
+    ui.candGroup = e.target.value; ui.candFrame = 0; renderCandidatesView();
+  };
+  el("cand-state-select").onchange = (e) => {
+    ui.candState = e.target.value; ui.candFrame = 0; drawCandidateCanvases();
+  };
+  el("cand-zoom-select").onchange = (e) => {
+    ui.candZoom = parseInt(e.target.value, 10) || 4; drawCandidateCanvases();
+  };
+  el("cand-bg-select").onchange = (e) => {
+    ui.candBg = e.target.value; renderCandidatesView();
+  };
+  el("cand-play-btn").onclick = () => {
+    ui.candPlaying = !ui.candPlaying;
+    el("cand-play-btn").textContent = ui.candPlaying ? "Pause" : "Play";
+    resetCandidateAnimLoop();
+  };
+  el("cand-prev-btn").onclick = () => {
+    const list = activeCandidates();
+    const maxFrames = Math.max(1, ...list.map((c) => c.frames));
+    ui.candPlaying = false;
+    el("cand-play-btn").textContent = "Play";
+    ui.candFrame = (ui.candFrame - 1 + maxFrames) % maxFrames;
+    resetCandidateAnimLoop();
+    drawCandidateCanvases();
+  };
+  el("cand-next-btn").onclick = () => {
+    const list = activeCandidates();
+    const maxFrames = Math.max(1, ...list.map((c) => c.frames));
+    ui.candPlaying = false;
+    el("cand-play-btn").textContent = "Play";
+    ui.candFrame = (ui.candFrame + 1) % maxFrames;
+    resetCandidateAnimLoop();
+    drawCandidateCanvases();
+  };
+  el("cand-promote-btn").onclick = () => {
+    promoteSelectedCandidates();
   };
   el("variant-select").onchange = (e) => {
     ui.variant = e.target.value; renderControls(); renderInspector(); drawStage();

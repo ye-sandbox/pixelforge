@@ -16,6 +16,8 @@ _None — all roadmap tracks completed (ready for `[99.1]` release when requeste
 
 _Archived under `v0.2.0` and `v0.3.0` in [`.agent/ARCHIVE.md`](ARCHIVE.md)._
 
+- `[69.1]` Multi-Candidate Asset Workflow (`_candidates/`, `pixelforge candidate`, Studio & MCP) (`7518d1d`)
+
 - `[68.1]` Thin Runtime UI Primitives Kit (`--ui-svelte` / Typed Svelte 5 & Canvas Bridge) (`bc9b4c5`)
 - `[67.1]` Preview Studio UI Playground (`watch --serve`: 9-Slice Live Resizer & Bitmap Font Tester) (`31e9bcf`)
 - `[66.1]` HUD / UI Screen Composition & Visual Critic Loop (`*.ui.py` / `compose --hud`) (`1e31ecf`)
