@@ -8,12 +8,7 @@
 
 ## Active Task
 
-### `[68.1]` Thin Runtime UI Primitives Kit (`--ui-svelte` / Typed Svelte 5 & Canvas Bridge)
-Goal: Provide an optional zero-dependency Svelte 5 / TypeScript UI starter/adapter (`PixelViewport`, `PixelPanel`, `PixelButton`, `PixelText`, `PixelBar`, `PixelSlot`, `PixelModal`) bound strictly to `manifest.d.ts`, `theme.generated.css`, and/or `--indexed-ts` with `tsc --noEmit` CI validation.
-
-- [ ] Design and implement `--ui-svelte` exporter generating typed Svelte 5 / TypeScript UI primitives (`PixelViewport`, `PixelPanel`, `PixelButton`, `PixelText`, `PixelBar`, `PixelSlot`, `PixelModal`) bound to `manifest.d.ts` and `theme.generated.css`.
-- [ ] Wire `--ui-svelte` CLI flag in `render` / `watch` / `pixelforge.toml` settings profile.
-- [ ] Add hermetic tests (and `tsc --noEmit` validation when TypeScript is available) and pass full DoD (`ruff`, `pyright`, `pytest`, `git diff --check`).
+_None — all roadmap tracks completed (ready for `[99.1]` release when requested)._
 
 ---
 
@@ -21,6 +16,7 @@ Goal: Provide an optional zero-dependency Svelte 5 / TypeScript UI starter/adapt
 
 _Archived under `v0.2.0` and `v0.3.0` in [`.agent/ARCHIVE.md`](ARCHIVE.md)._
 
+- `[68.1]` Thin Runtime UI Primitives Kit (`--ui-svelte` / Typed Svelte 5 & Canvas Bridge) (`bc9b4c5`)
 - `[67.1]` Preview Studio UI Playground (`watch --serve`: 9-Slice Live Resizer & Bitmap Font Tester) (`31e9bcf`)
 - `[66.1]` HUD / UI Screen Composition & Visual Critic Loop (`*.ui.py` / `compose --hud`) (`1e31ecf`)
 
