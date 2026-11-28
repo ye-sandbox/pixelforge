@@ -8,6 +8,13 @@ from collections.abc import Sequence
 from pathlib import Path
 
 from pixelforge import __version__
+from pixelforge.cli.candidate_cmd import (
+    emit_candidate_new_result,
+    list_candidates_workflow,
+    promote_candidates_workflow,
+    render_candidate_sheet_workflow,
+    scaffold_candidate_group,
+)
 from pixelforge.cli.compose_cmd import (
     compose_hud_workflow,
     compose_scene_workflow,
@@ -581,6 +588,76 @@ def _cmd_new(
         return 2
     emit_new_result(result, output_format=output_format, out=_out)
     return 0
+
+
+def _cmd_candidate(
+    args: argparse.Namespace,
+    settings: PixelforgeSettings,
+    cand_parser: argparse.ArgumentParser,
+) -> int:
+    action: str | None = getattr(args, "candidate_action", None)
+    if action is None:
+        cand_parser.print_help()
+        return 0
+    output_format = _resolve_format_or_err(args)
+    if output_format is None:
+        return 2
+    root = _resolve_root(args.root)
+    if action == "new":
+        try:
+            result = scaffold_candidate_group(
+                root,
+                group=str(args.group),
+                count=int(args.count),
+                kind=args.kind,
+                style=args.style,
+                out=args.out,
+                force=bool(args.force),
+                settings=settings,
+            )
+        except (ValueError, FileExistsError) as exc:
+            _err(f"Error: {exc}")
+            return 2
+        emit_candidate_new_result(result, output_format=output_format, out=_out)
+        return 0
+    if action == "list":
+        return list_candidates_workflow(
+            root,
+            group=args.group,
+            output_format=output_format,
+            out=_out,
+            err=_err,
+        )
+    if action == "sheet":
+        return render_candidate_sheet_workflow(
+            root,
+            group=str(args.group),
+            sheets_dir=_resolve_dir(root, settings.sheets_dir),
+            previews_dir=_resolve_dir(root, settings.previews_dir),
+            animate=bool(args.animate),
+            strict_craft=bool(args.strict_craft),
+            scale=args.scale,
+            variant=args.variant,
+            columns=args.columns,
+            output_format=output_format,
+            out=_out,
+            err=_err,
+        )
+    if action == "promote":
+        return promote_candidates_workflow(
+            root,
+            group=str(args.group),
+            selections=list(args.selection),
+            dest=args.dest,
+            as_id=args.as_id,
+            keep=bool(args.keep),
+            force=bool(args.force),
+            output_format=output_format,
+            out=_out,
+            err=_err,
+        )
+    cand_parser.print_help()
+    return 2
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -1169,6 +1246,90 @@ def build_parser() -> argparse.ArgumentParser:
     )
     mcp_p.add_argument("--root", default=None, help="Default project root directory")
 
+    cand_p = sub.add_parser(
+        "candidate",
+        help="Generate, compare, and promote candidate drafts under assets/_candidates/",
+    )
+    cand_p.set_defaults(_cand_parser=cand_p)
+    cand_sub = cand_p.add_subparsers(dest="candidate_action")
+
+    cand_new_p = cand_sub.add_parser(
+        "new", help="Scaffold N starter variations inside assets/_candidates/<group>/"
+    )
+    cand_new_p.add_argument("group", help="Candidate group name")
+    cand_new_p.add_argument("--count", type=int, default=3, help="Number of variants (default: 3)")
+    cand_new_p.add_argument(
+        "--kind",
+        choices=ASSET_KINDS,
+        default="iso-prop",
+        help="Starter asset kind (default: iso-prop)",
+    )
+    cand_new_p.add_argument("--style", default=None, help="Target StylePack ID")
+    cand_new_p.add_argument("--out", default=None, help="Optional output directory under assets/")
+    cand_new_p.add_argument("--force", action="store_true", help="Overwrite existing files")
+    add_format_arguments(cand_new_p)
+    cand_new_p.add_argument("--root", default=None, help="Project root directory")
+
+    cand_list_p = cand_sub.add_parser("list", help="List candidate groups and variants")
+    cand_list_p.add_argument("group", nargs="?", default=None, help="Optional candidate group name")
+    add_format_arguments(cand_list_p)
+    cand_list_p.add_argument("--root", default=None, help="Project root directory")
+
+    cand_sheet_p = cand_sub.add_parser(
+        "sheet",
+        help="Check, score, and render comparative .candidates.contact.png for a group",
+    )
+    cand_sheet_p.add_argument("group", help="Candidate group name")
+    cand_sheet_p.add_argument(
+        "--animate",
+        action="store_true",
+        help="Emit animated GIF previews under .pixelforge/previews/candidates/<group>/",
+    )
+    cand_sheet_p.add_argument(
+        "--strict-craft",
+        action="store_true",
+        help="Treat pixel-art craft lint warnings as errors",
+    )
+    cand_sheet_p.add_argument("--scale", type=int, default=None, help="Zoom factor override")
+    cand_sheet_p.add_argument("--variant", default=None, help="Optional StylePack variant name")
+    cand_sheet_p.add_argument("--columns", type=int, default=None, help="Grid columns override")
+    add_format_arguments(cand_sheet_p)
+    cand_sheet_p.add_argument("--root", default=None, help="Project root directory")
+
+    cand_promote_p = cand_sub.add_parser(
+        "promote",
+        help="Promote one or more candidate winners into production assets/",
+    )
+    cand_promote_p.add_argument("group", help="Candidate group name")
+    cand_promote_p.add_argument(
+        "selection",
+        nargs="+",
+        help="Selected candidate(s): 'v1=final_id' (multiple) or 'v1' (single)",
+    )
+    cand_promote_p.add_argument(
+        "--dest",
+        default=None,
+        help="Destination subdirectory under assets/ (default: assets/)",
+    )
+    cand_promote_p.add_argument(
+        "--as",
+        dest="as_id",
+        default=None,
+        help="Optional final asset ID override for single-candidate promotion",
+    )
+    cand_promote_p.add_argument(
+        "--keep",
+        action="store_true",
+        help="Keep candidate drafts in assets/_candidates/<group>/ after promotion",
+    )
+    cand_promote_p.add_argument(
+        "--force",
+        action="store_true",
+        help="Overwrite existing production target files if present",
+    )
+    add_format_arguments(cand_promote_p)
+    cand_promote_p.add_argument("--root", default=None, help="Project root directory")
+
     return parser
 
 
@@ -1212,6 +1373,9 @@ def main(argv: Sequence[str] | None = None) -> int:
     if args.command == "new":
         new_parser: argparse.ArgumentParser = getattr(args, "_new_parser", parser)
         return _cmd_new(args, settings, new_parser)
+    if args.command == "candidate":
+        cand_parser: argparse.ArgumentParser = getattr(args, "_cand_parser", parser)
+        return _cmd_candidate(args, settings, cand_parser)
 
     parser.print_help()
     return 2

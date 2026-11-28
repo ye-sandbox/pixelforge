@@ -11,7 +11,7 @@ from collections.abc import Callable, Collection, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from types import ModuleType
-from typing import cast
+from typing import Final, cast
 
 from pixelforge.core.builder import Asset
 from pixelforge.core.palette_stub import (
@@ -51,6 +51,20 @@ class CheckReport:
         return self.errors == 0
 
 
+CANDIDATES_DIR_NAME: Final[str] = "_candidates"
+
+
+def is_candidate_path(path: Path, assets_dir: Path | None = None) -> bool:
+    """Return `True` when `path` lies inside an `assets/_candidates/` subtree."""
+    if assets_dir is not None:
+        try:
+            rel_parts = path.resolve().relative_to(assets_dir.resolve()).parts
+        except ValueError:
+            rel_parts = path.parts
+        return CANDIDATES_DIR_NAME in rel_parts
+    return CANDIDATES_DIR_NAME in path.parts
+
+
 def discover_style_files(styles_dir: Path) -> list[Path]:
     """Return sorted `*.style.py` files under `styles_dir`."""
     if not styles_dir.is_dir():
@@ -58,25 +72,62 @@ def discover_style_files(styles_dir: Path) -> list[Path]:
     return sorted(styles_dir.rglob("*.style.py"))
 
 
-def discover_asset_files(assets_dir: Path) -> list[Path]:
-    """Return sorted `*.asset.py` files under `assets_dir`."""
+def discover_asset_files(assets_dir: Path, *, include_candidates: bool = False) -> list[Path]:
+    """Return sorted `*.asset.py` files under `assets_dir` (excluding `_candidates/` by default)."""
     if not assets_dir.is_dir():
         return []
-    return sorted(assets_dir.rglob("*.asset.py"))
+    files = sorted(assets_dir.rglob("*.asset.py"))
+    if include_candidates:
+        return files
+    return [p for p in files if not is_candidate_path(p, assets_dir)]
 
 
-def discover_scene_files(assets_dir: Path) -> list[Path]:
-    """Return sorted `*.scene.py` files under `assets_dir`."""
+def discover_scene_files(assets_dir: Path, *, include_candidates: bool = False) -> list[Path]:
+    """Return sorted `*.scene.py` files under `assets_dir` (excluding `_candidates/` by default)."""
     if not assets_dir.is_dir():
         return []
-    return sorted(assets_dir.rglob("*.scene.py"))
+    files = sorted(assets_dir.rglob("*.scene.py"))
+    if include_candidates:
+        return files
+    return [p for p in files if not is_candidate_path(p, assets_dir)]
 
 
-def discover_ui_files(assets_dir: Path) -> list[Path]:
-    """Return sorted `*.ui.py` files under `assets_dir`."""
+def discover_ui_files(assets_dir: Path, *, include_candidates: bool = False) -> list[Path]:
+    """Return sorted `*.ui.py` files under `assets_dir` (excluding `_candidates/` by default)."""
     if not assets_dir.is_dir():
         return []
-    return sorted(assets_dir.rglob("*.ui.py"))
+    files = sorted(assets_dir.rglob("*.ui.py"))
+    if include_candidates:
+        return files
+    return [p for p in files if not is_candidate_path(p, assets_dir)]
+
+
+def discover_candidate_groups(assets_dir: Path) -> dict[str, list[Path]]:
+    """Return `{group_name: sorted_asset_paths}` under `assets_dir/_candidates/`."""
+    cand_root = assets_dir / CANDIDATES_DIR_NAME
+    if not cand_root.is_dir():
+        return {}
+    groups: dict[str, list[Path]] = {}
+    for entry in sorted(cand_root.iterdir()):
+        if not entry.is_dir() or entry.name.startswith(".") or entry.name == "__pycache__":
+            continue
+        files = sorted(entry.rglob("*.asset.py"))
+        if files:
+            groups[entry.name] = files
+    return groups
+
+
+def discover_candidate_files(assets_dir: Path, group: str | None = None) -> list[Path]:
+    """Return sorted candidate `*.asset.py` files under `assets_dir/_candidates/[group]`."""
+    if group is not None:
+        group_dir = assets_dir / CANDIDATES_DIR_NAME / group
+        if not group_dir.is_dir():
+            return []
+        return sorted(group_dir.rglob("*.asset.py"))
+    files: list[Path] = []
+    for group_files in discover_candidate_groups(assets_dir).values():
+        files.extend(group_files)
+    return files
 
 
 def _exec_module_from_path(path: Path) -> ModuleType:

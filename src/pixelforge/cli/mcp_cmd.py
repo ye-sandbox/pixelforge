@@ -13,6 +13,11 @@ from mcp.server.mcpserver import MCPServer
 from mcp.types import CallToolResult, ContentBlock, ImageContent, TextContent
 
 from pixelforge import __version__
+from pixelforge.cli.candidate_cmd import (
+    list_candidates_workflow,
+    promote_candidates_workflow,
+    render_candidate_sheet_workflow,
+)
 from pixelforge.cli.compose_cmd import compose_scene_workflow, parse_mount_arg
 from pixelforge.cli.critic_cmd import critic_workflow
 from pixelforge.cli.diff_cmd import diff_asset as diff_asset_workflow
@@ -532,6 +537,99 @@ def _register_diagnostic_tools(server: MCPServer, base_root: Path) -> None:
         return _text_result(code, out_lines, err_lines)
 
 
+def _register_candidate_tools(server: MCPServer, base_root: Path) -> None:
+    """Register multi-candidate workflow tools on `server`."""
+
+    @server.tool(
+        name="list_candidates",
+        description="List candidate groups and variants under assets/_candidates/.",
+    )
+    def list_candidates(
+        group: str | None = None,
+        root: str | None = None,
+    ) -> CallToolResult:
+        out_lines, err_lines, out, err = _capture()
+        code = list_candidates_workflow(
+            _resolve_root(root, base_root),
+            group=group,
+            output_format="llm",
+            out=out,
+            err=err,
+        )
+        return _text_result(code, out_lines, err_lines)
+
+    @server.tool(
+        name="render_candidate_sheet",
+        description=(
+            "Check, deterministically score, and render a comparative candidate contact sheet PNG."
+        ),
+    )
+    def render_candidate_sheet(
+        group: str,
+        strict_craft: bool = False,
+        scale: int | None = None,
+        variant: str | None = None,
+        columns: int | None = None,
+        root: str | None = None,
+    ) -> CallToolResult:
+        out_lines, err_lines, out, err = _capture()
+        project_root = _resolve_root(root, base_root)
+        with tempfile.TemporaryDirectory(prefix="pixelforge-mcp-cand-") as tmp:
+            tmp_path = Path(tmp)
+            sheets_dir = tmp_path / "sheets"
+            code = render_candidate_sheet_workflow(
+                project_root,
+                group=group,
+                sheets_dir=sheets_dir,
+                previews_dir=tmp_path / "previews",
+                animate=False,
+                strict_craft=strict_craft,
+                scale=scale,
+                variant=variant,
+                columns=columns,
+                output_format="llm",
+                out=out,
+                err=err,
+            )
+            content: list[ContentBlock] = [
+                TextContent(type="text", text=_format_lines(out_lines, err_lines))
+            ]
+            sheet_path = sheets_dir / f"{group}.candidates.contact.png"
+            if sheet_path.is_file():
+                content.append(_png_content(sheet_path))
+            return CallToolResult(content=content, is_error=code != 0)
+
+    @server.tool(
+        name="promote_candidates",
+        description=(
+            "Promote one or more candidate variants into assets/, rewrite SPEC.id, and run check."
+        ),
+    )
+    def promote_candidates(
+        group: str,
+        selections: list[str],
+        dest: str | None = None,
+        final_id: str | None = None,
+        keep: bool = False,
+        force: bool = False,
+        root: str | None = None,
+    ) -> CallToolResult:
+        out_lines, err_lines, out, err = _capture()
+        code = promote_candidates_workflow(
+            _resolve_root(root, base_root),
+            group=group,
+            selections=selections,
+            dest=dest,
+            as_id=final_id,
+            keep=keep,
+            force=force,
+            output_format="llm",
+            out=out,
+            err=err,
+        )
+        return _text_result(code, out_lines, err_lines)
+
+
 def create_mcp_server(default_root: Path | None = None) -> MCPServer:
     """Create and configure the `pixelforge` MCP server instance."""
     base_root = default_root.resolve() if default_root else Path.cwd()
@@ -540,12 +638,13 @@ def create_mcp_server(default_root: Path | None = None) -> MCPServer:
         version=__version__,
         instructions=(
             "Deterministic indexed pixel art compiler tools: inspect styles/presets/prefabs/API/"
-            "assets/scenes, run guards, probe canvases, dry-run compositions, and render "
-            "contact-sheet or git-diff PNGs."
+            "assets/scenes, run guards, probe canvases, dry-run compositions, manage multi-"
+            "candidate drafts, and render contact-sheet or git-diff PNGs."
         ),
     )
     _register_inspect_tools(server, base_root)
     _register_diagnostic_tools(server, base_root)
+    _register_candidate_tools(server, base_root)
     return server
 
 

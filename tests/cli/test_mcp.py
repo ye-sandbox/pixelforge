@@ -35,6 +35,9 @@ _EXPECTED_TOOLS = {
     "diff_asset",
     "analyze_ref",
     "critic_asset",
+    "list_candidates",
+    "render_candidate_sheet",
+    "promote_candidates",
 }
 
 
@@ -246,3 +249,36 @@ def test_mcp_stdio_protocol_round_trip(tmp_path: Path) -> None:
     assert not call_result.is_error
     assert call_result.content
     assert isinstance(call_result.content[0], TextContent)
+
+
+def test_mcp_candidate_tools_round_trip(tmp_path: Path) -> None:
+    """Verify `list_candidates`, `render_candidate_sheet`, and `promote_candidates` MCP tools."""
+    from pixelforge.cli.main import main
+
+    scaffold_project(tmp_path)
+    assert main(["candidate", "new", "shield", "--count", "2", "--root", str(tmp_path)]) == 0
+
+    list_res = _call_tool(tmp_path, "list_candidates", {"group": "shield"})
+    assert not list_res.is_error
+    assert isinstance(list_res.content[0], TextContent)
+    assert "GROUP=shield" in list_res.content[0].text
+
+    sheet_res = _call_tool(tmp_path, "render_candidate_sheet", {"group": "shield", "scale": 2})
+    assert not sheet_res.is_error
+    assert len(sheet_res.content) == 2
+    assert isinstance(sheet_res.content[0], TextContent)
+    assert "CANDIDATE_SHEET group=shield" in sheet_res.content[0].text
+    assert isinstance(sheet_res.content[1], ImageContent)
+    assert sheet_res.content[1].mime_type == "image/png"
+    assert base64.b64decode(sheet_res.content[1].data).startswith(_PNG_MAGIC)
+
+    promo_res = _call_tool(
+        tmp_path,
+        "promote_candidates",
+        {"group": "shield", "selections": ["v1=oak_shield"], "dest": "props"},
+    )
+    assert not promo_res.is_error
+    assert isinstance(promo_res.content[0], TextContent)
+    assert "PROMOTED v1 -> id=oak_shield" in promo_res.content[0].text
+    assert (tmp_path / "assets" / "props" / "oak_shield.asset.py").is_file()
+    assert not (tmp_path / "assets" / "_candidates" / "shield").exists()

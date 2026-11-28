@@ -15,6 +15,7 @@ from pixelforge.export.bundle import (
 from pixelforge.export.scene import LoadedScene
 from pixelforge.guard.runner import (
     discover_asset_files,
+    discover_candidate_files,
     discover_scene_files,
     discover_style_files,
     load_asset_module,
@@ -30,6 +31,7 @@ class WatchGraph:
     style_mtimes: dict[Path, int] = field(default_factory=dict[Path, int])
     asset_mtimes: dict[Path, int] = field(default_factory=dict[Path, int])
     scene_mtimes: dict[Path, int] = field(default_factory=dict[Path, int])
+    candidate_mtimes: dict[Path, int] = field(default_factory=dict[Path, int])
     style_ids_by_path: dict[Path, str] = field(default_factory=dict[Path, str])
     asset_meta_by_path: dict[Path, tuple[str, str]] = field(
         default_factory=dict[Path, tuple[str, str]]
@@ -63,6 +65,13 @@ def snapshot_watch_mtimes(
         p: p.stat().st_mtime_ns for p in discover_scene_files(root / "assets") if p.exists()
     }
     return (style_mtimes, asset_mtimes, scene_mtimes)
+
+
+def snapshot_candidate_mtimes(root: Path) -> dict[Path, int]:
+    """Snapshot modification times for all candidate `*.asset.py` files."""
+    return {
+        p: p.stat().st_mtime_ns for p in discover_candidate_files(root / "assets") if p.exists()
+    }
 
 
 def scene_deps(scene: LoadedScene) -> tuple[str, str | None, tuple[str, ...]]:

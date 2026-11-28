@@ -72,6 +72,11 @@ def _normalize_entity_id(raw_name: str, *, suffix: str) -> str:
     return cleaned
 
 
+def normalize_entity_id(raw_name: str, *, suffix: str = "") -> str:
+    """Normalize and validate an asset/scene/group identifier."""
+    return _normalize_entity_id(raw_name, suffix=suffix)
+
+
 def _normalize_style_id(raw_name: str) -> str:
     cleaned = raw_name.strip().removesuffix(".style.py").removesuffix(".py")
     if not _STYLE_ID_RE.fullmatch(cleaned):
@@ -113,6 +118,11 @@ def _find_style_path_for_id(root: Path, style_id: str) -> Path | None:
     return None
 
 
+def find_style_path_for_id(root: Path, style_id: str) -> Path | None:
+    """Return the `.style.py` path matching `style_id`, or `None` if not found."""
+    return _find_style_path_for_id(root, style_id)
+
+
 def _render_asset_skeleton(
     *,
     asset_id: str,
@@ -120,6 +130,7 @@ def _render_asset_skeleton(
     pack: StylePack,
     stub_module: str,
     stub_class: str,
+    seed: int | None = None,
 ) -> str:
     outline_tok, light_tok, mid_tok, dark_tok, accent_tok = pick_starter_tokens(pack)
     header = (
@@ -128,6 +139,7 @@ def _render_asset_skeleton(
         "from typing import TYPE_CHECKING\n\n"
     )
     stub_import = f"if TYPE_CHECKING:\n    from {stub_module} import {stub_class}\n\n"
+    seed_line = f"    seed={seed},\n" if seed is not None else ""
 
     if kind == "iso-prop":
         accent_lines = ""
@@ -146,6 +158,7 @@ def _render_asset_skeleton(
             + '    states=("idle",),\n'
             + "    frames=1,\n"
             + "    fps=4,\n"
+            + seed_line
             + ")\n\n\n"
             + f"def render(a: Asset[{stub_class}]) -> None:\n"
             + f'    """Render starter isometric prop `{asset_id}`."""\n'
@@ -181,6 +194,7 @@ def _render_asset_skeleton(
             + '    states=("idle",),\n'
             + "    frames=1,\n"
             + "    fps=4,\n"
+            + seed_line
             + ")\n\n\n"
             + f"def render(a: Asset[{stub_class}]) -> None:\n"
             + f'    """Render starter front-2.5d prop `{asset_id}`."""\n'
@@ -208,6 +222,7 @@ def _render_asset_skeleton(
             + '    states=("idle", "walk"),\n'
             + "    frames=2,\n"
             + "    fps=6,\n"
+            + seed_line
             + ")\n\n\n"
             + f"def render(a: Asset[{stub_class}]) -> None:\n"
             + f'    """Render starter animated character `{asset_id}`."""\n'
@@ -240,6 +255,7 @@ def _render_asset_skeleton(
             + '    perspective="top-down",\n'
             + "    width=146,\n"
             + "    height=110,\n"
+            + seed_line
             + "    tilemap=TilemapSpec(\n"
             + '        mode="blob47",\n'
             + "        tile_width=16,\n"
@@ -291,6 +307,7 @@ def _render_asset_skeleton(
             + "    height=28,\n"
             + '    states=("default",),\n'
             + "    frames=1,\n"
+            + seed_line
             + "    nine_slice=NineSliceMargins(left=8, right=8, top=8, bottom=8),\n"
             + ")\n\n\n"
             + f"def render(a: Asset[{stub_class}]) -> None:\n"
@@ -325,6 +342,7 @@ def _render_asset_skeleton(
         + "    height=_ATLAS_H,\n"
         + '    states=("default",),\n'
         + "    frames=1,\n"
+        + seed_line
         + "    font=_FONT_SPEC,\n"
         + ")\n\n\n"
         + f"def render(a: Asset[{stub_class}]) -> None:\n"
@@ -340,6 +358,26 @@ def _render_asset_skeleton(
         + "        _FONT_SPEC.glyph_height,\n"
         + '        kind="glyph",\n'
         + "    )\n"
+    )
+
+
+def render_asset_skeleton(
+    *,
+    asset_id: str,
+    kind: AssetKind,
+    pack: StylePack,
+    stub_module: str,
+    stub_class: str,
+    seed: int | None = None,
+) -> str:
+    """Public wrapper rendering a typed starter `.asset.py` module."""
+    return _render_asset_skeleton(
+        asset_id=asset_id,
+        kind=kind,
+        pack=pack,
+        stub_module=stub_module,
+        stub_class=stub_class,
+        seed=seed,
     )
 
 

@@ -10,6 +10,11 @@ import pytest
 
 from pixelforge.cli.main import main
 from pixelforge.guard.runner import (
+    discover_asset_files,
+    discover_candidate_files,
+    discover_candidate_groups,
+    discover_scene_files,
+    discover_ui_files,
     load_all_assets,
     load_all_styles,
     load_asset_from_git,
@@ -115,3 +120,40 @@ def test_run_checks_detects_stale_and_missing_palette_stubs(tmp_path: Path) -> N
     restored = sync_palette_stubs(tmp_path)
     assert restored == [stub_path]
     assert run_checks(tmp_path).passed
+
+
+def test_candidates_are_isolated_from_production_discovery_and_builds(tmp_path: Path) -> None:
+    """`assets/_candidates/**` must be excluded from default discovery, checks, and renders."""
+    assert main(["init", "--root", str(tmp_path)]) == 0
+    cand_dir = tmp_path / "assets" / "_candidates" / "crate_ideas"
+    cand_dir.mkdir(parents=True)
+    prod_crate = (tmp_path / "assets" / "example_crate.asset.py").read_text(encoding="utf-8")
+    # Intentional duplicate SPEC.id and banned random import inside _candidates/
+    (cand_dir / "v1.asset.py").write_text(prod_crate, encoding="utf-8")
+    (cand_dir / "v2.asset.py").write_text(f"import random\n{prod_crate}", encoding="utf-8")
+    (cand_dir / "draft.scene.py").write_text("SCENE = None\n", encoding="utf-8")
+    (cand_dir / "draft.ui.py").write_text("UI = None\n", encoding="utf-8")
+
+    assert discover_asset_files(tmp_path / "assets") == [
+        tmp_path / "assets" / "example_crate.asset.py"
+    ]
+    assert len(discover_asset_files(tmp_path / "assets", include_candidates=True)) == 3
+    assert discover_scene_files(tmp_path / "assets") == []
+    assert discover_ui_files(tmp_path / "assets") == []
+
+    groups = discover_candidate_groups(tmp_path / "assets")
+    assert list(groups.keys()) == ["crate_ideas"]
+    assert discover_candidate_files(tmp_path / "assets", group="crate_ideas") == [
+        cand_dir / "v1.asset.py",
+        cand_dir / "v2.asset.py",
+    ]
+
+    report = run_checks(tmp_path)
+    assert report.passed
+    assert report.assets_checked == 1
+
+    assert main(["render", "--indexed-ts", "--root", str(tmp_path)]) == 0
+    manifest = (tmp_path / "dist" / "manifest.json").read_text(encoding="utf-8")
+    manifest_dts = (tmp_path / "dist" / "manifest.d.ts").read_text(encoding="utf-8")
+    assert "crate_ideas" not in manifest
+    assert "crate_ideas" not in manifest_dts
