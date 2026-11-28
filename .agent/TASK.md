@@ -8,13 +8,25 @@
 
 ## Active Task
 
-_None — all roadmap tracks completed (ready for `[99.1]` release when requested)._
+_No active task queued. Track M (`[70.1]`–`[75.1]`) is complete._
 
 ---
 
 ## Completed Tasks Log
 
 _Archived under `v0.2.0` and `v0.3.0` in [`.agent/ARCHIVE.md`](ARCHIVE.md)._
+
+- `[75.1]` Pilot Showcase Assets & Visual Verification (`cozy_room_iso`, `cozy_hut_iso`, `cozy_train_iso`) (`087bb70`)
+
+- `[74.1]` Chibi Character Proportions, Seated/Lounging Poses & Cozy Micro-Props (`iso_beanbag`, `iso_curtain`, `iso_wall_guitar`) (`32585f9`)
+
+- `[73.1]` Round Room & Vehicle Cutaway Shells (`iso_round_room_shell`, `iso_vehicle_shell`, `iso_railway_track`) (`890046a`)
+
+- `[72.1]` Curved & Conical Isometric Primitives (`iso_cone`, `iso_arch_extrude`) (`46282a0`)
+
+- `[71.1]` Physical Cutaway Slab Thickness in `iso_room_shell` (`wall_thickness`, `floor_thickness`, normal/height propagation) (`0b53f14`)
+
+- `[70.1]` Cozy-32 Palette Preset & Selective Outline (`selective_outline`) (`7c64bf3`)
 
 - `[69.1]` Multi-Candidate Asset Workflow (`_candidates/`, `pixelforge candidate`, Studio & MCP) (`7518d1d`)
 
@@ -82,6 +94,9 @@ _Archived under `v0.2.0` and `v0.3.0` in [`.agent/ARCHIVE.md`](ARCHIVE.md)._
 ---
 
 ## Backlog (Upcoming, in priority order)
+
+### Track M — Cozy Isometric Dioramas, Curved Cutaways & Chibi Poses
+_All Track M items promoted or completed._
 
 ### Track J — Pixel UI Architecture, Build Profiles & Core Foundations
 _All Track J items promoted or completed._
