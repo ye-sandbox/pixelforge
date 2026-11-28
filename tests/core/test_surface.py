@@ -298,3 +298,52 @@ def test_organic_primitives_bezier_arc_capsule_and_cleanup_jaggies() -> None:
     assert removed >= 1
     assert s_jag.get(10, 10) == 2
     assert np.count_nonzero(s_jag.data == 2) == 16
+
+
+def test_selective_outline_outer_and_interior_seams() -> None:
+    """Verify `selective_outline` outlines outer silhouettes and optional interior seams."""
+    surf = IndexedSurface(10, 10, track_maps=True)
+    surf.rect(2, 2, 3, 4, 2, fill=True)
+    surf.rect(5, 2, 3, 4, 4, fill=True)
+    surf.selective_outline(outer_color=0, inner_color=1)
+
+    # Outer alpha boundary gets dark outline (0)
+    assert surf.get(1, 3) == 0
+    assert surf.get(8, 3) == 0
+    assert surf.get(4, 1) == 0
+    assert surf.get(4, 6) == 0
+    # Corners remain transparent
+    assert surf.get(1, 1) == TRANSPARENT_INDEX
+
+    # Interior seam between material 2 (x=4) and material 4 (x=5) gets 1px mid-tone (1)
+    assert surf.get(5, 3) == 1
+    assert surf.get(4, 3) == 2
+    assert surf.get(6, 3) == 4
+
+    # Bounds and ignore_colors restrict outer/inner outlining
+    bounded = IndexedSurface(10, 10)
+    bounded.rect(1, 1, 2, 2, 3, fill=True)
+    bounded.rect(6, 6, 2, 2, 5, fill=True)
+    bounded.selective_outline(outer_color=0, bounds=(0, 0, 5, 5), ignore_colors=(5,))
+    assert bounded.get(0, 1) == 0
+    assert bounded.get(5, 6) == TRANSPARENT_INDEX
+
+    # DrawingMixin exposes selective_outline on Asset
+    from pixelforge.core.builder import Asset
+    from pixelforge.core.types import AssetSpec
+    from pixelforge.presets import load_preset_style
+
+    style = load_preset_style("cozy-32")
+    spec = AssetSpec(
+        id="sel_outline_probe",
+        style_id="cozy-32",
+        perspective="iso-2:1",
+        width=12,
+        height=12,
+    )
+    a = Asset(spec, style)
+    a.rect(2, 2, 4, 6, a.pal["OAK_M"], fill=True)
+    a.rect(6, 2, 4, 6, a.pal["CREAM"], fill=True)
+    a.selective_outline(a.pal["COCOA_OUTLINE"], a.pal["ESPRESSO"])
+    assert a.get(1, 4) == a.pal["COCOA_OUTLINE"]
+    assert a.get(6, 4) == a.pal["ESPRESSO"]

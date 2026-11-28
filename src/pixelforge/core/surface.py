@@ -762,6 +762,60 @@ class IndexedSurface:
             self._maps.write_global_mask(bot_mask, erase=(c_bot == TRANSPARENT_INDEX))
             self._maps.write_global_mask(top_mask, erase=(c_top == TRANSPARENT_INDEX))
 
+    def selective_outline(
+        self,
+        outer_color: int,
+        inner_color: int | None = None,
+        *,
+        bounds: tuple[int, int, int, int] | None = None,
+        ignore_colors: Sequence[int] | None = None,
+    ) -> None:
+        """Outline outer alpha boundaries and optional interior material seams."""
+        c_outer = _normalize_index(outer_color)
+        c_inner = _normalize_index(inner_color) if inner_color is not None else None
+
+        region = np.ones((self.height, self.width), dtype=bool)
+        if bounds is not None:
+            bx, by, bw, bh = bounds
+            x0 = max(0, int(bx))
+            y0 = max(0, int(by))
+            x1 = min(self.width, int(bx) + int(bw))
+            y1 = min(self.height, int(by) + int(bh))
+            region.fill(False)
+            if x0 < x1 and y0 < y1:
+                region[y0:y1, x0:x1] = True
+
+        snapshot = self.data.copy()
+        opaque = snapshot != TRANSPARENT_INDEX
+        active = opaque & region
+        if ignore_colors is not None:
+            ignored = np.isin(snapshot, [_normalize_index(c) for c in ignore_colors])
+            active = active & (~ignored)
+
+        padded = np.pad(active, 1, mode="constant", constant_values=False)
+        above = padded[:-2, 1:-1]
+        below = padded[2:, 1:-1]
+        left = padded[1:-1, :-2]
+        right = padded[1:-1, 2:]
+
+        # INVARIANT: Outer silhouette writes only onto transparent pixels.
+        outer_mask = (~opaque) & region & (above | below | left | right)
+        self.data[outer_mask] = c_outer
+        if self._maps is not None:
+            self._maps.write_global_mask(outer_mask, erase=(c_outer == TRANSPARENT_INDEX))
+
+        if c_inner is None:
+            return
+
+        # INVARIANT: Interior seams check top/left neighbors for 1px material dividers.
+        data_pad = np.pad(snapshot, 1, mode="constant", constant_values=TRANSPARENT_INDEX)
+        above_vals = data_pad[:-2, 1:-1]
+        left_vals = data_pad[1:-1, :-2]
+        seam_above = active & above & (snapshot != above_vals)
+        seam_left = active & left & (snapshot != left_vals)
+        seam_mask = (seam_above | seam_left) & (snapshot != c_outer) & (snapshot != c_inner)
+        self.data[seam_mask] = c_inner
+
     def edge_mask(
         self,
         top_color: int | None = None,

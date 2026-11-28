@@ -309,6 +309,22 @@ class DrawingMixin:
         """Apply directional selective outlining around opaque pixels."""
         self.surface.sel_out(top_color, bottom_color, side_color=side_color)
 
+    def selective_outline(
+        self,
+        outer_color: int,
+        inner_color: int | None = None,
+        *,
+        bounds: tuple[int, int, int, int] | None = None,
+        ignore_colors: Sequence[int] | None = None,
+    ) -> None:
+        """Outline outer alpha boundaries and optional interior material seams."""
+        self.surface.selective_outline(
+            outer_color,
+            inner_color,
+            bounds=bounds,
+            ignore_colors=ignore_colors,
+        )
+
     def edge_mask(
         self,
         top_color: int | None = None,

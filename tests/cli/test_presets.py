@@ -88,13 +88,14 @@ def test_resolve_project_style_id_rules(tmp_path: Path) -> None:
 
 
 def test_builtin_presets_catalog_pure_python() -> None:
-    """Verify all 8 built-in presets load cleanly with zero `.toml`/`.json` files."""
+    """Verify all 9 built-in presets load cleanly with zero `.toml`/`.json` files."""
     expected = (
         "ink-1bit",
         "retro-pocket-4",
         "sweetie-16",
         "endesga-32",
         "cozy-pastel",
+        "cozy-32",
         "scifi-neon",
         "topdown-rpg",
         "homelab-16bit",
@@ -112,6 +113,7 @@ def test_builtin_presets_catalog_pure_python() -> None:
     assert len(loaded["sweetie-16"].palette) == 16
     assert len(loaded["endesga-32"].palette) == 32
     assert len(loaded["cozy-pastel"].palette) == 16
+    assert len(loaded["cozy-32"].palette) == 32
     assert len(loaded["scifi-neon"].palette) == 16
     assert len(loaded["topdown-rpg"].palette) == 32
     assert len(loaded["homelab-16bit"].palette) == 64
