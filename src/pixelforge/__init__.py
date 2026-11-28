@@ -49,7 +49,13 @@ from pixelforge.core import (
     render_font_atlas,
     xorshift32,
 )
-from pixelforge.export import SceneMountSpec, ScenePortalSpec, SceneSpec
+from pixelforge.export import (
+    SceneMountSpec,
+    ScenePortalSpec,
+    SceneSpec,
+    UiElementSpec,
+    UiScreenSpec,
+)
 
 __all__ = [
     "DEFAULT_ASCII_CHARSET",
@@ -80,6 +86,8 @@ __all__ = [
     "SceneSpec",
     "StylePack",
     "TilemapSpec",
+    "UiElementSpec",
+    "UiScreenSpec",
     "UniversalPalette",
     "__version__",
     "autotile_cables",

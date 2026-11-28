@@ -116,6 +116,7 @@ uv run pixelforge analyze-ref <image_path> [--style homelab-16bit] [--size 32x32
 
 # Compor props filhos sobre âncoras declaradas de uma cena pai e validar limites/oclusão
 uv run pixelforge compose <parent_id> --mount <prop_id>@<anchor>[:<prop_anchor>] [--state <name>] [--strict-bounds] [--sheet] [--format llm|json|human] [--json] [--human] [--root .]
+uv run pixelforge compose <ui_id_or_path> --hud [--viewport 320x200] [--backdrop <scene_id>] [--strict-bounds] [--sheet] [--format llm|json|human] [--root .]
 
 # Pontuar assets e cenas alterados via crítico multimodal interno hydra-llm-router (OpenAI v1, padrão CI 'fast' ou tier configurável 'dev')
 uv run pixelforge critic [asset_id] [--base HEAD] [--category character|iso_prop|scene|ui_tilemap] [--tier fast|dev] [--model <name>] [--threshold 70] [--variant <name>] [--summary-md <path>] [--format llm|json|human] [--json] [--human] [--root .]

@@ -8,7 +8,7 @@ from pathlib import Path
 from pixelforge.cli.diff_cmd import load_styles_with_paths, resolve_baseline_style
 from pixelforge.cli.output import OutputFn, OutputFormat
 from pixelforge.core.surface import IndexedSurface
-from pixelforge.core.types import StylePack
+from pixelforge.core.types import AssetSpec, StylePack
 from pixelforge.export.bundle import LoadedAsset, render_asset_frames
 from pixelforge.export.contact_sheet import ContactSheetOptions, generate_contact_sheet
 from pixelforge.export.diff import generate_surface_diff
@@ -18,6 +18,9 @@ from pixelforge.export.scene import (
     compose_scene_results,
     generate_scene_sheet,
 )
+from pixelforge.export.ui_hud import compose_hud, resolve_hud_style
+from pixelforge.export.ui_hud_models import LoadedUiScreen, UiHudCompositionError
+from pixelforge.export.ui_hud_sheet import generate_hud_sheet
 from pixelforge.guard.critic import (
     CriticAssetInput,
     CriticBatchReport,
@@ -32,10 +35,13 @@ from pixelforge.guard.critic import (
 from pixelforge.guard.runner import (
     discover_asset_files,
     discover_scene_files,
+    discover_ui_files,
     load_asset_from_git,
     load_asset_module,
     load_scene_from_git,
     load_scene_module,
+    load_ui_from_git,
+    load_ui_module,
 )
 
 
@@ -260,11 +266,138 @@ def _build_scene_critic_input(
     )
 
 
+def _compose_baseline_ui_surface(
+    root: Path,
+    *,
+    ui_path: Path,
+    assets_by_id: Mapping[str, LoadedAsset],
+    scenes_by_id: Mapping[str, LoadedScene],
+    styles: dict[str, StylePack],
+    base_ref: str,
+    variant: str | None,
+    fallback_size: tuple[int, int],
+    fallback_style: StylePack,
+) -> tuple[IndexedSurface, StylePack]:
+    empty = IndexedSurface(fallback_size[0], fallback_size[1])
+    baseline_ui = load_ui_from_git(root, ui_path, ref=base_ref)
+    if baseline_ui is None:
+        return (empty, fallback_style)
+    try:
+        res = compose_hud(
+            baseline_ui.UI,
+            assets_by_id,
+            scenes_by_id,
+            styles,
+            variant=variant,
+        )
+        style = resolve_hud_style(
+            baseline_ui.UI,
+            backdrop_id=baseline_ui.UI.backdrop_scene_id,
+            assets_by_id=assets_by_id,
+            scenes_by_id=scenes_by_id,
+            styles=styles,
+        )
+    except UiHudCompositionError:
+        return (empty, fallback_style)
+    return (res.surface, style)
+
+
+def _build_ui_hud_critic_input(
+    root: Path,
+    *,
+    ui_path: Path,
+    current_ui: LoadedUiScreen,
+    assets_by_id: Mapping[str, LoadedAsset],
+    scenes_by_id: Mapping[str, LoadedScene],
+    styles: dict[str, StylePack],
+    base_ref: str | None,
+    variant: str | None,
+    category: CriticCategory | None = None,
+) -> CriticAssetInput:
+    ui_spec = current_ui.UI
+    active_variant = variant if variant is not None else ui_spec.variant
+    style = resolve_hud_style(
+        ui_spec,
+        backdrop_id=ui_spec.backdrop_scene_id,
+        assets_by_id=assets_by_id,
+        scenes_by_id=scenes_by_id,
+        styles=styles,
+    )
+    result = compose_hud(
+        ui_spec,
+        assets_by_id,
+        scenes_by_id,
+        styles,
+        variant=active_variant,
+    )
+    sheet_res = generate_hud_sheet(result, style, variant=active_variant)
+
+    diff_png: bytes | None = None
+    diff_changed: int | None = None
+    if base_ref is not None:
+        base_surface, base_style = _compose_baseline_ui_surface(
+            root,
+            ui_path=ui_path,
+            assets_by_id=assets_by_id,
+            scenes_by_id=scenes_by_id,
+            styles=styles,
+            base_ref=base_ref,
+            variant=active_variant,
+            fallback_size=(result.viewport_width, result.viewport_height),
+            fallback_style=style,
+        )
+        diff_res = generate_surface_diff(
+            base_surface,
+            result.surface,
+            style,
+            variant=active_variant,
+            scale=2,
+            baseline_style=base_style,
+        )
+        diff_png = diff_res.png
+        diff_changed = diff_res.changed_pixels
+
+    hud_context: list[str] = [
+        f"Viewport: {result.viewport_width}x{result.viewport_height}",
+        f"Backdrop: {result.backdrop_scene_id or 'none'}",
+        (
+            f"HUD coverage ratio: {result.hud_coverage_ratio * 100:.1f}% "
+            f"({result.hud_opaque_pixels}/{result.viewport_pixels} px)"
+        ),
+        (
+            f"Elements: {len(result.placements)}, OOB: {result.out_of_bounds_count}, "
+            f"Overlaps: {result.overlap_count}, Low contrast: {result.low_contrast_count}"
+        ),
+    ]
+    if result.warnings:
+        hud_context.append(f"HUD Warnings: {'; '.join(result.warnings)}")
+
+    synthetic_spec = AssetSpec(
+        id=ui_spec.id,
+        style_id=style.id,
+        perspective="top-down",
+        width=result.viewport_width,
+        height=result.viewport_height,
+        states=("default",),
+    )
+    return CriticAssetInput(
+        spec=synthetic_spec,
+        kind="ui_hud",
+        category=category or "ui_hud",
+        contact_sheet_png=sheet_res.png,
+        diff_png=diff_png,
+        diff_changed_pixels=diff_changed,
+        scene_context=tuple(hud_context),
+    )
+
+
 def _select_critic_targets(
     root: Path,
     loaded_assets: list[tuple[Path, LoadedAsset]],
     loaded_scenes: list[tuple[Path, LoadedScene]],
+    loaded_uis: list[tuple[Path, LoadedUiScreen]],
     assets_by_id: Mapping[str, LoadedAsset],
+    scenes_by_id: Mapping[str, LoadedScene],
     style_paths: dict[str, Path],
     *,
     asset_id: str | None,
@@ -274,17 +407,25 @@ def _select_critic_targets(
     output_format: OutputFormat,
     out: OutputFn,
     err: OutputFn,
-) -> tuple[list[tuple[Path, LoadedAsset]], list[tuple[Path, LoadedScene]]] | int:
+) -> (
+    tuple[
+        list[tuple[Path, LoadedAsset]],
+        list[tuple[Path, LoadedScene]],
+        list[tuple[Path, LoadedUiScreen]],
+    ]
+    | int
+):
     if asset_id is not None:
         asset_targets = [(p, a) for p, a in loaded_assets if a.SPEC.id == asset_id]
         scene_targets = [(p, s) for p, s in loaded_scenes if s.SCENE.id == asset_id]
-        if not asset_targets and not scene_targets:
-            err(f"Asset or scene {asset_id!r} not found under assets/")
+        ui_targets = [(p, u) for p, u in loaded_uis if u.UI.id == asset_id]
+        if not asset_targets and not scene_targets and not ui_targets:
+            err(f"Asset, scene, or UI screen {asset_id!r} not found under assets/")
             return 1
-        return (asset_targets, scene_targets)
+        return (asset_targets, scene_targets, ui_targets)
 
     if base_ref is None:
-        return (loaded_assets, loaded_scenes)
+        return (loaded_assets, loaded_scenes, loaded_uis)
 
     try:
         changed_paths = discover_changed_paths_from_git(root, base_ref=base_ref)
@@ -314,8 +455,31 @@ def _select_critic_targets(
             or bool(dep_ids & changed_asset_ids)
         ):
             scene_targets.append((scene_path, loaded_scene))
+    changed_scene_ids = {s.SCENE.id for _, s in scene_targets}
 
-    if not asset_targets and not scene_targets:
+    ui_targets: list[tuple[Path, LoadedUiScreen]] = []
+    for ui_path, loaded_ui in loaded_uis:
+        ui_spec = loaded_ui.UI
+        dep_assets = {e.asset_id for e in ui_spec.elements if e.asset_id is not None}
+        backdrop_changed = ui_spec.backdrop_scene_id is not None and (
+            ui_spec.backdrop_scene_id in changed_scene_ids
+            or ui_spec.backdrop_scene_id in changed_asset_ids
+        )
+        ui_style_id = ui_spec.style_id
+        backdrop_id = ui_spec.backdrop_scene_id
+        if ui_style_id is None and backdrop_id is not None and backdrop_id in scenes_by_id:
+            sc = scenes_by_id[backdrop_id].SCENE
+            parent = assets_by_id.get(sc.parent_id)
+            ui_style_id = sc.style_id or (parent.SPEC.style_id if parent is not None else None)
+        if (
+            ui_path.resolve() in changed_paths
+            or ui_style_id in changed_style_ids
+            or backdrop_changed
+            or bool(dep_assets & changed_asset_ids)
+        ):
+            ui_targets.append((ui_path, loaded_ui))
+
+    if not asset_targets and not scene_targets and not ui_targets:
         empty_report = CriticBatchReport(
             verdicts=[],
             passed=True,
@@ -326,11 +490,11 @@ def _select_critic_targets(
         if output_format == "json":
             out('{"verdicts": [], "passed": true, "threshold": ' + str(threshold) + "}")
         elif output_format == "human":
-            out(f"no changed assets, styles, or scenes vs {base_ref}; skipping critic")
+            out(f"no changed assets, styles, scenes, or UI screens vs {base_ref}; skipping critic")
         else:
             out(f"status=skip reason=no_changes base={base_ref} threshold={threshold} passed=true")
         return 0
-    return (asset_targets, scene_targets)
+    return (asset_targets, scene_targets, ui_targets)
 
 
 def _emit_critic_report(
@@ -442,20 +606,25 @@ def critic_workflow(
     styles, style_paths = load_styles_with_paths(root / "styles")
     asset_files = discover_asset_files(root / "assets")
     scene_files = discover_scene_files(root / "assets")
-    if not asset_files and not scene_files:
-        err("No .asset.py or .scene.py files found under assets/")
+    ui_files = discover_ui_files(root / "assets")
+    if not asset_files and not scene_files and not ui_files:
+        err("No .asset.py, .scene.py, or .ui.py files found under assets/")
         return 1
 
     loaded_assets = [(path, load_asset_module(path)) for path in asset_files]
     loaded_scenes = [(path, load_scene_module(path)) for path in scene_files]
+    loaded_uis = [(path, load_ui_module(path)) for path in ui_files]
     assets_by_id = {loaded.SPEC.id: loaded for _, loaded in loaded_assets}
+    scenes_by_id = {loaded.SCENE.id: loaded for _, loaded in loaded_scenes}
     asset_paths_by_id = {loaded.SPEC.id: path for path, loaded in loaded_assets}
 
     selected = _select_critic_targets(
         root,
         loaded_assets,
         loaded_scenes,
+        loaded_uis,
         assets_by_id,
+        scenes_by_id,
         style_paths,
         asset_id=asset_id,
         base_ref=base_ref,
@@ -468,7 +637,7 @@ def critic_workflow(
     if isinstance(selected, int):
         return selected
 
-    asset_targets, scene_targets = selected
+    asset_targets, scene_targets, ui_targets = selected
     if not _validate_target_dependencies(
         asset_targets,
         scene_targets,
@@ -521,6 +690,24 @@ def critic_workflow(
                 )
             )
         except SceneCompositionError as exc:
+            err(str(exc))
+            return 1
+    for ui_path, current_ui in ui_targets:
+        try:
+            items.append(
+                _build_ui_hud_critic_input(
+                    root,
+                    ui_path=ui_path,
+                    current_ui=current_ui,
+                    assets_by_id=assets_by_id,
+                    scenes_by_id=scenes_by_id,
+                    styles=styles,
+                    base_ref=base_ref,
+                    variant=variant,
+                    category=category,
+                )
+            )
+        except UiHudCompositionError as exc:
             err(str(exc))
             return 1
 

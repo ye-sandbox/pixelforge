@@ -8,7 +8,12 @@ from collections.abc import Sequence
 from pathlib import Path
 
 from pixelforge import __version__
-from pixelforge.cli.compose_cmd import compose_scene_workflow, parse_mount_arg
+from pixelforge.cli.compose_cmd import (
+    compose_hud_workflow,
+    compose_scene_workflow,
+    parse_mount_arg,
+    parse_viewport_size,
+)
 from pixelforge.cli.critic_cmd import critic_workflow
 from pixelforge.cli.diff_cmd import diff_asset
 from pixelforge.cli.doctor_cmd import doctor_workflow
@@ -339,6 +344,30 @@ def _cmd_compose(args: argparse.Namespace, settings: PixelforgeSettings) -> int:
     if output_format is None:
         return 2
     root = _resolve_root(args.root)
+    if bool(args.hud):
+        viewport_override: tuple[int, int] | None = None
+        if args.viewport is not None:
+            try:
+                viewport_override = parse_viewport_size(str(args.viewport))
+            except ValueError as exc:
+                _err(str(exc))
+                return 1
+        return compose_hud_workflow(
+            root,
+            ui_target=str(args.parent_id),
+            viewport_override=viewport_override,
+            backdrop_override=args.backdrop,
+            variant=args.variant,
+            strict_bounds=bool(args.strict_bounds),
+            scale=int(args.scale),
+            out_dir=_resolve_dir(root, settings.previews_dir, args.out),
+            sheets_dir=_resolve_dir(root, settings.sheets_dir),
+            sheet=bool(args.sheet),
+            output_format=output_format,
+            out=_out,
+            err=_err,
+        )
+
     try:
         mounts = [parse_mount_arg(str(raw)) for raw in (args.mount or ())]
     except ValueError as exc:
@@ -848,9 +877,27 @@ def build_parser() -> argparse.ArgumentParser:
 
     compose_p = sub.add_parser(
         "compose",
-        help="Mount child prop assets onto declared parent scene anchors and render preview",
+        help="Mount child prop assets onto parent scenes or compose .ui.py HUD viewports",
     )
-    compose_p.add_argument("parent_id", help="Parent scene asset ID (e.g. bedroom_desk_iso)")
+    compose_p.add_argument(
+        "parent_id",
+        help="Parent scene asset ID (e.g. bedroom_desk_iso) or .ui.py ID/path with --hud",
+    )
+    compose_p.add_argument(
+        "--hud",
+        action="store_true",
+        help="Compose a declarative .ui.py HUD/modal preview onto a target viewport or backdrop",
+    )
+    compose_p.add_argument(
+        "--viewport",
+        default=None,
+        help="Optional HUD viewport override WxH (e.g. 320x200) when --hud is set",
+    )
+    compose_p.add_argument(
+        "--backdrop",
+        default=None,
+        help="Optional backdrop scene/asset ID override when --hud is set",
+    )
     compose_p.add_argument(
         "--mount",
         action="append",
@@ -917,7 +964,7 @@ def build_parser() -> argparse.ArgumentParser:
     critic_p.add_argument("--variant", default=None, help="Optional StylePack variant name")
     critic_p.add_argument(
         "--category",
-        choices=("character", "iso_prop", "scene", "ui_tilemap"),
+        choices=("character", "iso_prop", "scene", "ui_tilemap", "ui_hud"),
         default=None,
         help="Optional critic rubric category override (default: auto-detect)",
     )

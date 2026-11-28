@@ -19,7 +19,8 @@ from pixelforge.core.types import AssetSpec
 from pixelforge.export.bundle import LoadedAsset
 
 _ALLOWED_VIRTUAL_MODEL: Final[str] = "fast"
-CriticCategory = Literal["character", "iso_prop", "scene", "ui_tilemap"]
+CriticCategory = Literal["character", "iso_prop", "scene", "ui_tilemap", "ui_hud"]
+CriticKind = Literal["asset", "scene", "ui_hud"]
 CriticTier = Literal["fast", "dev"]
 _CODE_FENCE_RE: Final[re.Pattern[str]] = re.compile(
     r"^```(?:json)?\s*\n(?P<body>.*?)\n```\s*$",
@@ -95,6 +96,14 @@ _CATEGORY_GUIDANCE: Final[dict[CriticCategory, str]] = {
         "continuity without visible seams, consistent bevel lighting, clean pixel clusters, "
         "distinct UI state feedback or autotile bitmask coverage, and strict margin/emissive "
         "discipline."
+    ),
+    "ui_hud": (
+        "Category focus (ui_hud): Evaluate the full-screen HUD/modal viewport preview for "
+        "(1) 1x legibility of all bitmap text labels, numbers, icons, and 9-slice borders at "
+        "native viewport resolution; (2) text contrast against underlying panels and gameplay "
+        "backdrops; (3) pixel-grid alignment, integer 9-slice corner/border integrity, and zero "
+        "unintended clipping or element overlap; and (4) HUD-to-gameplay ratio ensuring the "
+        "gameplay viewport remains clear and unobstructed."
     ),
 }
 
@@ -237,10 +246,10 @@ class _OpenAIErrorEnvelope(BaseModel):
 
 
 class CriticVerdict(BaseModel):
-    """Structured per-asset or per-scene visual regression score and findings."""
+    """Structured per-asset, per-scene, or per-HUD visual regression score and findings."""
 
     asset_id: str
-    kind: Literal["asset", "scene"] = "asset"
+    kind: CriticKind = "asset"
     category: CriticCategory = "iso_prop"
     score: int = Field(ge=0, le=100)
     passed: bool
@@ -271,7 +280,7 @@ class CriticAssetInput:
     diff_png: bytes | None = None
     diff_changed_pixels: int | None = None
     spec: AssetSpec | None = None
-    kind: Literal["asset", "scene"] = "asset"
+    kind: CriticKind = "asset"
     category: CriticCategory | None = None
     scene_context: tuple[str, ...] = ()
 
@@ -289,10 +298,12 @@ class CriticAssetInput:
 def infer_critic_category(
     spec: AssetSpec,
     *,
-    kind: Literal["asset", "scene"] = "asset",
+    kind: CriticKind = "asset",
     asset_path: Path | None = None,
 ) -> CriticCategory:
-    """Infer the visual critic category from scene kind, spec metadata, path, and ID."""
+    """Infer the visual critic category from scene/HUD kind, spec metadata, path, and ID."""
+    if kind == "ui_hud":
+        return "ui_hud"
     if kind == "scene":
         return "scene"
     if spec.tilemap is not None or spec.nine_slice is not None or spec.font is not None:
@@ -397,7 +408,7 @@ def parse_critic_response(
     asset_id: str,
     model: str,
     threshold: int,
-    kind: Literal["asset", "scene"] = "asset",
+    kind: CriticKind = "asset",
     category: CriticCategory = "iso_prop",
 ) -> CriticVerdict:
     """Parse an OpenAI v1 chat completion response into a `CriticVerdict`."""

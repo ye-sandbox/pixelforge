@@ -25,6 +25,10 @@ from pixelforge.export.scene import (
     LoadedScene,
     SceneSpec,
 )
+from pixelforge.export.ui_hud_models import (
+    LoadedUiScreen,
+    UiScreenSpec,
+)
 from pixelforge.guard.ast_rules import check_ast_file
 from pixelforge.guard.runtime_rules import check_asset_runtime
 from pixelforge.guard.scene_rules import check_scene_graph, check_scene_runtime
@@ -66,6 +70,13 @@ def discover_scene_files(assets_dir: Path) -> list[Path]:
     if not assets_dir.is_dir():
         return []
     return sorted(assets_dir.rglob("*.scene.py"))
+
+
+def discover_ui_files(assets_dir: Path) -> list[Path]:
+    """Return sorted `*.ui.py` files under `assets_dir`."""
+    if not assets_dir.is_dir():
+        return []
+    return sorted(assets_dir.rglob("*.ui.py"))
 
 
 def _exec_module_from_path(path: Path) -> ModuleType:
@@ -115,6 +126,14 @@ def _extract_scene(module: ModuleType, origin: str) -> LoadedScene:
     return LoadedScene(SCENE=scene)
 
 
+def _extract_ui(module: ModuleType, origin: str) -> LoadedUiScreen:
+    ui = getattr(module, "UI", None)
+    if not isinstance(ui, UiScreenSpec):
+        msg = f"UI module {origin} must export `UI: UiScreenSpec`"
+        raise TypeError(msg)
+    return LoadedUiScreen(UI=ui)
+
+
 def load_style_module(path: Path) -> StylePack:
     """Load a `StylePack` from a `*.style.py` file."""
     return _extract_style(_exec_module_from_path(path), str(path))
@@ -128,6 +147,11 @@ def load_asset_module(path: Path) -> LoadedAsset:
 def load_scene_module(path: Path) -> LoadedScene:
     """Load a `LoadedScene` (`SCENE: SceneSpec`) from a `*.scene.py` file."""
     return _extract_scene(_exec_module_from_path(path), str(path))
+
+
+def load_ui_module(path: Path) -> LoadedUiScreen:
+    """Load a `LoadedUiScreen` (`UI: UiScreenSpec`) from a `*.ui.py` file."""
+    return _extract_ui(_exec_module_from_path(path), str(path))
 
 
 def read_git_file(repo_root: Path, file_path: Path, ref: str = "HEAD") -> str | None:
@@ -194,6 +218,19 @@ def load_scene_from_git(
         return None
     module = _exec_module_from_source(source, f"{ref}:{scene_path.as_posix()}")
     return _extract_scene(module, f"{ref}:{scene_path.as_posix()}")
+
+
+def load_ui_from_git(
+    repo_root: Path,
+    ui_path: Path,
+    ref: str = "HEAD",
+) -> LoadedUiScreen | None:
+    """Load a `.ui.py` module from a historical git revision."""
+    source = read_git_file(repo_root, ui_path, ref=ref)
+    if source is None:
+        return None
+    module = _exec_module_from_source(source, f"{ref}:{ui_path.as_posix()}")
+    return _extract_ui(module, f"{ref}:{ui_path.as_posix()}")
 
 
 def load_all_styles(styles_dir: Path) -> dict[str, StylePack]:
@@ -493,6 +530,66 @@ def _check_single_scene(
     )
 
 
+def _check_single_ui(
+    ui_path: Path,
+    styles: Mapping[str, StylePack],
+    target_paths: set[Path] | None,
+    asset_id: str | None,
+    asset_origins: dict[str, Path],
+    loaded_assets_by_id: Mapping[str, LoadedAsset],
+    loaded_scenes_by_id: Mapping[str, tuple[SceneSpec, str]],
+) -> tuple[int, list[GuardViolation]]:
+    in_target_paths = target_paths is None or ui_path.resolve() in target_paths
+    loaded_ui, checked_delta, pre_violations = _load_guarded_module(
+        ui_path, ".ui", load_ui_module, target_paths, asset_id
+    )
+    if loaded_ui is None:
+        return checked_delta, pre_violations
+
+    ui_spec = loaded_ui.UI
+    is_dup, dup_checked, dup_violations = _check_duplicate_id(
+        ui_path, ui_spec.id, asset_origins, in_target_paths, asset_id
+    )
+    if is_dup:
+        return dup_checked, dup_violations
+
+    asset_origins[ui_spec.id] = ui_path
+    if not in_target_paths or (asset_id is not None and ui_spec.id != asset_id):
+        return 0, []
+
+    violations: list[GuardViolation] = []
+    if ui_spec.style_id is not None and ui_spec.style_id not in styles:
+        violations.extend(
+            _file_violation(
+                ui_path,
+                "missing-style",
+                f"Referenced style {ui_spec.style_id!r} not found in styles/",
+            )
+        )
+    if (
+        ui_spec.backdrop_scene_id is not None
+        and ui_spec.backdrop_scene_id not in loaded_scenes_by_id
+        and ui_spec.backdrop_scene_id not in loaded_assets_by_id
+    ):
+        violations.extend(
+            _file_violation(
+                ui_path,
+                "missing-backdrop",
+                f"Backdrop scene or asset {ui_spec.backdrop_scene_id!r} not found under assets/",
+            )
+        )
+    for elem in ui_spec.elements:
+        if elem.asset_id is not None and elem.asset_id not in loaded_assets_by_id:
+            violations.extend(
+                _file_violation(
+                    ui_path,
+                    "missing-ui-asset",
+                    f"UI element asset {elem.asset_id!r} not found under assets/",
+                )
+            )
+    return 1, violations
+
+
 def run_checks(
     root: Path,
     *,
@@ -545,6 +642,19 @@ def run_checks(
         violations.extend(
             check_scene_graph(loaded_scenes_by_id, report_scene_ids=reported_scene_ids)
         )
+
+    for ui_path in discover_ui_files(root / "assets"):
+        checked_delta, ui_violations = _check_single_ui(
+            ui_path,
+            styles,
+            target_paths,
+            asset_id,
+            asset_origins,
+            loaded_assets_by_id,
+            loaded_scenes_by_id,
+        )
+        assets_checked += checked_delta
+        violations.extend(ui_violations)
 
     if asset_id is not None and assets_checked == 0:
         violations.append(
