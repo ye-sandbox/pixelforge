@@ -11,6 +11,7 @@ from pathlib import Path
 from typing import cast
 
 import numpy as np
+import pytest
 
 from pixelforge.core.builder import Asset
 from pixelforge.core.font import (
@@ -222,14 +223,15 @@ def test_dispatch_studio_request_routes_and_self_contained_html() -> None:
     assert dispatch_studio_request(state, "/unknown")[0] == 404
 
 
+@pytest.mark.enable_socket
 def test_studio_http_handler_over_unix_socket() -> None:
-    """Exercise stdlib BaseHTTPRequestHandler over AF_UNIX socketpair (--allow-unix-socket)."""
+    """Exercise stdlib BaseHTTPRequestHandler over local socketpair."""
     state = _make_sample_state()
     handler_cls = make_studio_handler(state)
     dummy_server = socketserver.BaseServer(("127.0.0.1", 0), handler_cls)
 
     def _raw_get(target: str) -> tuple[bytes, bytes]:
-        client_sock, server_sock = socket.socketpair(socket.AF_UNIX, socket.SOCK_STREAM)
+        client_sock, server_sock = socket.socketpair()
         client_sock.settimeout(5.0)
         server_sock.settimeout(5.0)
 
@@ -362,6 +364,7 @@ def test_studio_ui_playground_catalog_and_html() -> None:
     assert decode_png_to_rgba(font_png).shape == (fh, fw, 4)
 
 
+@pytest.mark.enable_socket
 def test_studio_candidates_view_sprite_and_promote_endpoint(tmp_path: Path) -> None:
     """Verify Studio candidate catalog, PNG route, HTML Candidates tab, and POST promote."""
     style = _sample_style()
@@ -527,10 +530,10 @@ def test_studio_candidates_view_sprite_and_promote_endpoint(tmp_path: Path) -> N
     assert val_code == 422
     assert json.loads(val_body.decode("utf-8"))["violations"] == [{"rule": "raw-hex"}]
 
-    # Exercise AF_UNIX POST round-trip
+    # Exercise local socketpair POST round-trip
     handler_cls = make_studio_handler(state)
     dummy_server = socketserver.BaseServer(("127.0.0.1", 0), handler_cls)
-    client_sock, server_sock = socket.socketpair(socket.AF_UNIX, socket.SOCK_STREAM)
+    client_sock, server_sock = socket.socketpair()
     client_sock.settimeout(5.0)
     server_sock.settimeout(5.0)
 
