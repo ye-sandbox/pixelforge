@@ -124,7 +124,10 @@ def test_doctor_detects_tracked_pixelforge_scratch_files(
         capture_output=True,
     )
 
-    report = run_doctor(tmp_path, which=_ok_which)
+    report = run_doctor(
+        tmp_path,
+        which=lambda tool: git_exe if tool == "git" else _ok_which(tool),
+    )
     assert report.passed is False
     git_check = next(c for c in report.checks if c.name == "git-scratch")
     assert git_check.status == "fail"
