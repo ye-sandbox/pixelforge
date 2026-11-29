@@ -10,14 +10,18 @@ import sys
 from collections.abc import Mapping
 from pathlib import Path
 
+import pytest
 from mcp.client.session import ClientSession
 from mcp.client.stdio import StdioServerParameters, stdio_client
 from mcp.types import CallToolResult, ImageContent, TextContent
 from PIL import Image
-from pytest import MonkeyPatch
 
 from pixelforge.cli.mcp_cmd import create_mcp_server
 from pixelforge.cli.scaffold import scaffold_project
+
+pytestmark: list[pytest.MarkDecorator] = (
+    [pytest.mark.enable_socket] if sys.platform == "win32" else []
+)
 
 _PNG_MAGIC = b"\x89PNG\r\n\x1a\n"
 
@@ -122,7 +126,7 @@ def test_mcp_render_contact_sheet_returns_png_image_block(tmp_path: Path) -> Non
     assert not (tmp_path / "dist").exists()
 
 
-def test_mcp_analyze_ref_and_critic_asset(tmp_path: Path, monkeypatch: MonkeyPatch) -> None:
+def test_mcp_analyze_ref_and_critic_asset(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     scaffold_project(tmp_path)
     ref_path = tmp_path / "ref.png"
     Image.new("RGBA", (16, 16), (255, 0, 0, 255)).save(ref_path)
