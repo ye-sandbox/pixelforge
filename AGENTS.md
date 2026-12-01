@@ -161,7 +161,9 @@ Read `.agent/skills/<name>/SKILL.md` when a task matches the skill domain.
 
 | Skill | Trigger |
 | :--- | :--- |
-| `create-pixel-asset` | Authoring or iterating on code-drawn pixel art modules (`assets/**/*.asset.py`) |
+| `create-pixel-asset` | Authoring or iterating on world pixel art modules (`assets/**/*.asset.py` — interiors, exteriors, objects, items, characters, scenes) |
+| `create-pixel-ui` | Authoring UI kits (`new ui-kit`), 9-slice widgets, bitmap fonts, cursors, `*.ui.py` HUDs, and `--ui-css`/`--ui-svelte` exports |
+| `blind-critic` | Read-only unbiased multimodal visual review of compiled `.contact.png` / `.gif` / `.diff.png` artifacts |
 | `interface-testing` | Browser/preview verification tasks (combined with `.agent/INVARIANTS.md` Invariant 7) |
 
 ### Validation Commands

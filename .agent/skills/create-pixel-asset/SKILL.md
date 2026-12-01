@@ -1,6 +1,6 @@
 ---
 name: create-pixel-asset
-description: Author, guard-check, and visually refine deterministic code-drawn indexed pixel art modules (assets/**/*.asset.py) using the pixelforge core engine and multimodal Visual Critic Loop.
+description: Author, guard-check, and visually refine deterministic code-drawn world pixel art modules (assets/**/*.asset.py — interiors, exteriors, objects, items, characters, and scenes) using the pixelforge core engine and multimodal Visual Critic Loop. For pixel UI kits, 9-slice widgets, bitmap fonts, and *.ui.py HUDs, use create-pixel-ui.
 ---
 
 # Create Pixel Asset (`pixelforge` v2)
@@ -25,12 +25,15 @@ Load only the reference module matching the current asset domain (do not duplica
 
 | Asset / Task Domain | Reference Module | Scope |
 |---|---|---|
+| **Indoor Environments & Cutaways** | [references/interiors.md](references/interiors.md) | `iso_room_shell` (`wall_thickness` / `floor_thickness`), `iso_round_room_shell`, `iso_vehicle_shell`, wall planes, curtains, lighting, room ergonomics |
 | **Exteriors & Environments** | [references/exteriors.md](references/exteriors.md) | `iso-2:1` / `top-down` / `front-2.5d` trees, foliage, pitched roofs, facades, `tilemap` autotiling, `iso_y` scenes |
+| **Objects, Furniture & Props** | [references/objects.md](references/objects.md) | Standalone `iso_prop` / floor / tabletop objects, `iso_box`, `Plane`, `iso_cone`, `mount_bottom`/`foot` anchors, states |
+| **Weapons, Tools & Items** | [references/weapons_items.md](references/weapons_items.md) | `16×16` / `24×24` handheld icons, 45° diagonal vs. orthogonal, value separation, `cleanup_jaggies`, anti-pillow-shading |
 | **Characters & Creatures** | [references/characters.md](references/characters.md) | `16×16`–`32×32` scale, `avatar_character`, `eval_character_cycle`, squash-and-stretch, `foot`/`core`/`hand` anchors |
-| **Weapons, Tools & Items** | [references/weapons_items.md](references/weapons_items.md) | `16×16` / `24×24` icons, 45° diagonal vs. orthogonal, value separation, `cleanup_jaggies`, anti-pillow-shading |
 | **Prefab Kits & Windows** | [references/prefabs.md](references/prefabs.md) | `architecture`, `furniture`, `details`, `atmosphere`, and `clipped_pane` window recipes |
 | **Scenes & Ergonomics** | [references/scenes.md](references/scenes.md) | `*.scene.py` (`SceneSpec` / `SceneMountSpec`), `pixelforge compose`, and room ergonomics |
 | **Visual Critic & Scoring** | [references/critic.md](references/critic.md) | Manual 5-criteria contact-sheet loop and automated `pixelforge critic` CLI |
+| **Pixel UI, 9-Slice & HUDs** | [../create-pixel-ui/SKILL.md](../create-pixel-ui/SKILL.md) | Dedicated skill for `prefabs.ui`, `new ui-kit`, `*.ui.py` HUDs, bitmap fonts, `--ui-css`, and `--ui-svelte` |
 | **Blind Critic Subagent** | [../blind-critic/SKILL.md](../blind-critic/SKILL.md) | Read-only unbiased review protocol on `.contact.png` / `.gif` / `.diff.png` without source leakage |
 
 ---
@@ -191,52 +194,35 @@ def render(a: Asset) -> None:
     a.hitbox("body", 5, 10, 22, 17)
 ```
 
-### Recipe D — UI / Tilemap (`ui_tilemap`)
-Use `NineSliceMargins` + `prefabs.ui_button` / `prefabs.ui_icon_16` (or `tilemap.autotile_sheet`) with crisp corner symmetry:
+### Recipe D — Tilemap Autotiling (`ui_tilemap` / `tilemap`)
+For UI widgets, 9-slice buttons, bitmap fonts, and `*.ui.py` HUDs, switch to [../create-pixel-ui/SKILL.md](../create-pixel-ui/SKILL.md). For world terrain and cable autotiling, use `tilemap.autotile_terrain` (see [references/exteriors.md](references/exteriors.md)):
 
 ```python
-from pixelforge import Asset, AssetSpec, NineSliceMargins, prefabs
+from pixelforge import Asset, AssetSpec, tilemap
 
 SPEC = AssetSpec(
-    id="hud_btn",
-    style_id="homelab-16bit",
-    width=28,
-    height=20,
-    perspective="front-2.5d",
-    states=("normal", "hover", "pressed", "disabled"),
+    id="meadow_terrain",
+    style_id="topdown-rpg",
+    width=128,
+    height=96,
+    perspective="top-down",
+    states=("default",),
     frames=1,
-    seed=802,
-    nine_slice=NineSliceMargins(left=7, right=7, top=6, bottom=6),
+    seed=701,
 )
-
-
-_STATE_MAP: dict[str, prefabs.UiButtonState] = {
-    "normal": "normal",
-    "hover": "hover",
-    "pressed": "pressed",
-    "disabled": "disabled",
-}
 
 
 def render(a: Asset) -> None:
     p = a.pal
-    pal = prefabs.UiPalette(
-        bg=p.WALL_M,
-        bg_dark=p.WALL_D,
-        bg_light=p.WALL_L,
-        border_outer=p.INK,
-        border_highlight=p.METAL_H,
-        border_shadow=p.VOID,
-        accent=p.SOLAR_B,
-        accent_bright=p.SHIRT_BLUE,
-        text=p.WHITE,
-        text_muted=p.SMOKE,
-        success=p.LED_G,
-        warning=p.LED_A,
-        danger=p.LED_R,
+    style = tilemap.AutotileStyle(
+        fill=p.GRASS_M,
+        edge=p.INK,
+        highlight=p.GRASS_L,
+        shadow=p.GRASS_D,
+        detail=p.GRASS_D,
+        inner_corner=p.INK,
     )
-    prefabs.ui_button(a, 2, 2, 24, 16, pal, state=_STATE_MAP[a.state], accent=True, corner_cut=1)
-    a.hitbox("bounds", 2, 2, 24, 16, kind="ui_button")
+    tilemap.autotile_terrain(a, style, tile_w=16, tile_h=16, mode="blob47", columns=8, seed=a.seed)
 ```
 
 ---
