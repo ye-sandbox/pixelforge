@@ -185,4 +185,4 @@ git diff --check
 
 ## Licença
 
-Licença Apache 2.0 — veja [LICENSE](LICENSE).
+Licença Pública Geral Affero GNU v3.0 (AGPL-3.0-or-later) — veja [LICENSE](LICENSE).
